@@ -934,7 +934,7 @@ function tablesFor(L, O, C, SL, ils, B){
         <h2>${ils ? 'אחזקות בשקלים' : 'המניות שלי'}</h2>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           ${ils ? `<button class="plusbtn" id="ilAddBtn" type="button" aria-expanded="${ilAddOpen}" title="הוסף נייר" aria-label="הוסף נייר בשקלים">+</button>` : ''}
-          ${C.length ? `<button class="link" id="toggleClosed">${showClosed?'הסתר מניות שנמכרו':'הצג גם מניות שנמכרו'}</button>` : ''}
+          ${C.length ? `<button class="link" data-toggleclosed="1">${showClosed?'הסתר מניות שנמכרו':'הצג גם מניות שנמכרו'}</button>` : ''}
           ${L.length && !ils ? `<button class="btn ghost" id="refreshBtn" type="button" ${quoteState==='loading'?'disabled':''}>רענן מחירים</button>` : ''}
         </div>
       </div>
@@ -1179,7 +1179,7 @@ function setView(v){
   try { history.replaceState(null, '', VIEWS[VIEW] || location.pathname + location.search); } catch(e){}
   render(true);
 }
-window.addEventListener('hashchange', () => { const v = location.hash === '#wealth' ? 'nw' : location.hash === '#future' ? 'fc' : null; if (v && VIEW !== v) setView(v); });
+window.addEventListener('hashchange', () => { const v = location.hash === '#wealth' ? 'nw' : location.hash === '#future' ? 'fc' : location.hash === '#stocks' ? 'stocks' : null; if (v && VIEW !== v) setView(v); });
 app.addEventListener('click', e => {
   const t = e.target.closest && e.target.closest('button'); if (!t) return;
   if (t.dataset.view){ if (t.dataset.view !== VIEW){ setView(t.dataset.view); const n = app.querySelector('.vtabs'); if (n && n.getBoundingClientRect().top < 0) n.scrollIntoView(); } return; }
@@ -2151,7 +2151,7 @@ const INFO = {
   'שינוי היום': 'כמה השתנה היום שווי המניות בדולרים, לפי השינוי במחיר של כל מניה מסגירת אתמול. האחוז: מתוך השווי של אתמול.',
   'רווח/הפסד על מה שמוחזק': 'שווי עכשיו פחות העלות של המניות שעדיין בידיך (כולל עמלות קנייה), לפני מס. האחוז: מתוך העלות. לא כולל מניות שנמכרו ולא מניות בשקלים.',
   'רווח שכבר מומש אחרי 25% מס': 'סך הרווח מכל המכירות בדולרים (תמורה פחות עמלת מכירה ופחות העלות של המניות שנמכרו, לפי FIFO או לפי השיטה שבהגדרות), כפול 0.75. האחוז: מתוך העלות של מה שנמכר. לא כולל דיבידנדים ועמלות שהזנת בטבלת המכירות.',
-  'דיבידנדים שהתקבלו': 'סך כל הדיבידנדים בדולרים שהזנת, גם של מניות שנמכרו. האתר לא מוריד מהם מס, אז כדאי להזין את הסכום שנכנס בפועל. האחוז: מתוך העלות של מה שמוחזק.',
+  'דיבידנדים שהתקבלו': 'סך כל הדיבידנדים בדולרים שהזנת, גם של מניות שנמכרו. האתר לא מוריד מהם מס, אז כדאי להזין את הסכום שנכנס בפועל. האחוז: רק הדיבידנדים של המניות שמוחזקות היום, מתוך העלות שלהן (כמו בחלק "דיבידנדים").',
   'רווח/הפסד אחרי 25% מס': 'הרווח/הפסד על מה שמוחזק כפול 0.75. גם הפסד מוכפל ב-0.75, כי הפסד מקזז מס על רווחים אחרים. האחוז: מתוך העלות של מה שמוחזק.',
   'תשואה כוללת (נטו + דיבידנדים)': 'רווח/הפסד אחרי 25% מס על מה שמוחזק, ועוד כל הדיבידנדים (גם של מניות שנמכרו). לא כולל רווח שכבר מומש. האחוז: מתוך העלות של מה שמוחזק.',
   'שווי המניות בשקלים': 'כמות כפול המחיר הנוכחי שהזנת, לכל המניות בשקלים שבידיך. מתחת: כמה שילמת עליהן כולל עמלות.',
@@ -2490,7 +2490,7 @@ function render(keepForm){
       <div class="card ${tot.dayBase ? 'tc ' + tier(tot.day/tot.dayBase) : ''}"><div class="lbl">שינוי היום</div><div class="val ${cls(tot.day)}">${tot.dayBase ? fmtSigned(tot.day, B) : '—'}</div><div class="small ${cls(tot.day)}">${tot.dayBase ? pct(tot.day/tot.dayBase) : 'לפי מחירים חיים'}</div></div>
       <div class="card tc ${tier(tot.cost ? tot.unreal/tot.cost : null)}"><div class="lbl">רווח/הפסד על מה שמוחזק</div><div class="val ${cls(tot.unreal)}">${fmtSigned(tot.unreal, B)}</div><div class="small ${cls(tot.unreal)}">${pct(tot.cost ? tot.unreal/tot.cost : null)}</div></div>
       <div class="card net tc ${cls(tot.realized)} ${tier(realCost ? tot.realized*(1 - TAX)/realCost : null)}"><div class="lbl">רווח שכבר מומש אחרי 25% מס</div><div class="val">${fmtSigned(tot.realized * (1 - TAX), B)}</div><div class="small">${realCost ? pct(tot.realized*(1 - TAX)/realCost) + ' · ' : ''}ממכירות</div></div>
-      <div class="card soft-up"><div class="lbl">דיבידנדים שהתקבלו</div><div class="val">${fmt(tot.div, B)}</div><div class="small">${tot.div && tot.cost ? (tot.div/tot.cost*100).toFixed(2) + '% מהעלות' : ''}</div></div>
+      <div class="card soft-up"><div class="lbl">דיבידנדים שהתקבלו</div><div class="val">${fmt(tot.div, B)}</div><div class="small">${(() => { const hd = openUS.reduce((a, p) => a + toBase(p.div || 0, p.cur), 0), hc = openUS.reduce((a, p) => a + toBase(p.cost, p.cur), 0); return hd && hc ? (hd/hc*100).toFixed(2) + '% מהעלות של המוחזקות' : ''; })()}</div></div>
       <div class="card net tc ${cls(netUnreal)} ${tier(tot.cost ? netUnreal/tot.cost : null)}"><div class="lbl">רווח/הפסד אחרי 25% מס</div><div class="val">${fmtSigned(netUnreal, B)}</div><div class="small">${pct(tot.cost ? netUnreal/tot.cost : null)}</div></div>
       <div class="card net tc ${cls(heldNet)} ${tier(tot.cost ? heldNet/tot.cost : null)}"><div class="lbl">תשואה כוללת (נטו + דיבידנדים)</div><div class="val">${fmtSigned(heldNet, B)}</div><div class="small">${pct(tot.cost ? heldNet/tot.cost : null)}</div></div>
     </div>
@@ -2783,7 +2783,7 @@ app.addEventListener('click', e => {
   const ds = t.closest && t.closest('[data-dsort]');
   if (ds){ const k = ds.dataset.dsort; divDir = ds.tagName === 'TH' && k === divSort ? -(divDir || (DIV_ASC[k] ? 1 : -1)) : 0; divSort = k; try { localStorage.setItem('portfolio-tracker-divsort', divSort); } catch(e){} render(true); return; }
   if (t.dataset.hrange){ histRange = t.dataset.hrange; render(true); return; }
-  if (t.id === 'toggleClosed'){ showClosed = !showClosed; render(true); return; }
+  if (t.dataset.toggleclosed){ showClosed = !showClosed; render(true); return; }
   if (t.id === 'refreshBtn'){ refreshQuotes(); return; }
   if (t.id === 'syncOn'){ const v = (app.querySelector('#syncToken') || {}).value || ''; syncConnect(v.trim()); return; }
   if (t.id === 'syncNow'){ syncPull(true); return; }
