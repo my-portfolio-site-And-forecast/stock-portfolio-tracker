@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [symbols.txt, universe.txt, scripts/fetch_prices.py, scripts/fetch_history.py]
+    paths: [symbols.txt, universe.txt, scripts/fetch_prices.py, scripts/fetch_history.py, scripts/fetch_analysts.py]
 
 permissions:
   contents: write
@@ -31,13 +31,17 @@ jobs:
           curl -sfL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/data/history.json" -o history.json || true
           fresh=$(python3 -c "import json,sys,datetime as d;h=json.load(open('history.json'));t=d.datetime.fromisoformat(h['updated']);print(int((d.datetime.now(d.timezone.utc)-t).total_seconds()<72000 and 'hi3' in h and 'ye' in h and 'VOO' in h['s'] and any(v.get('etf') for v in (h.get('sec') or {}).values())))" 2>/dev/null || echo 0)
           if [ "$fresh" != "1" ] || [ "${{ github.event_name }}" != "schedule" ]; then python3 scripts/fetch_history.py symbols.txt history.json universe.txt || true; fi
+      - name: Analyst ratings and price targets (the stalest ~40 stocks each run, so each one is refreshed about daily)
+        run: |
+          curl -sfL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/data/analysts.json" -o analysts.json || true
+          python3 scripts/fetch_analysts.py symbols.txt analysts.json universe.txt history.json || true
       - name: Publish to the data branch, then keep refreshing every 10 minutes while the US market is open
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # GitHub runs scheduled workflows late or skips them when busy, so one run covers the next ~50 minutes itself
           publish() {
-            rm -rf out && mkdir out && cp prices.json out/ && { [ -s history.json ] && cp history.json out/ || true; }
+            rm -rf out && mkdir out && cp prices.json out/ && { [ -s history.json ] && cp history.json out/ || true; } && { [ -s analysts.json ] && cp analysts.json out/ || true; }
             ( cd out && git init -q -b data && git add . \
               && git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Update prices" \
               && git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data )
