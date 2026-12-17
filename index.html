@@ -1729,7 +1729,7 @@ let HIST = null, histRange = 'all', HCH = null;
 try { const h = JSON.parse(localStorage.getItem(LS_HIST) || 'null'); if (h && h.d) HIST = h; } catch(e){}
 async function loadHistory(){
   // a copy saved before the dividend/sector data existed is fetched again right away
-  if (HIST && HIST._got && HIST.div && HIST.sec && HIST.hi3 && HIST.ye && Date.now() - HIST._got < 6 * 3600e3) return;
+  if (HIST && HIST._got && HIST.div && HIST.sec && HIST.hi3 && HIST.ye && HIST.spl && Date.now() - HIST._got < 6 * 3600e3) return;
   try {
     const h = await getJSON(HIST_URL + '?t=' + Math.floor(Date.now() / 3600e3));
     if (h && h.d && h.s){ h._got = Date.now(); HIST = h; try { localStorage.setItem(LS_HIST, JSON.stringify(h)); } catch(e){} safeRender(); }
@@ -1746,7 +1746,9 @@ function historySeries(){
   const at = (sym, i) => { const a = HIST.s[sym]; if (!a) return null; for (let j = i; j >= 0 && j > i - 10; j--) if (a[j] != null) return a[j]; return null; };
   const pos = {}, last = {}, pts = []; let units = 0, k = 0, fl = 0;
   // a trade typed before a later split doesn't match the split-adjusted closes: if its price is ~k times that week's close (k = 2, 3, 4…), count it as k times the shares at 1/k the price
-  const splitK = (t, w) => { const c = at(t.sym, w); if (!c || !t.price) return 1; const r = t.price / c; if (r < 1.8) return 1; const k = Math.round(r); return Math.abs(r / k - 1) < 0.12 ? k : 1; };
+  const splitK = (t, w) => { const c = at(t.sym, w); if (!c || !t.price) return 1; const r = t.price / c;
+    if (r <= 0.55){ const m = Math.round(1 / r); return m >= 2 && Math.abs(r * m - 1) < 0.12 ? 1 / m : 1; }  // a reverse split after the trade
+    if (r < 1.8) return 1; const k = Math.round(r); return Math.abs(r / k - 1) < 0.12 ? k : 1; };
   const apply = t0 => {
     const k = splitK(t0, wk(t0.date)), t = k === 1 ? t0 : {...t0, qty: t0.qty * k, price: t0.price / k};
     const p = pos[t.sym] ||= {q: 0, c: 0}; last[t.sym] = t.price;
@@ -1811,34 +1813,97 @@ function yearsTable(all){
     <div class="nm hyn">תשואה משוקללת זמן: קניות ומכירות לא נספרות כרווח, רק שינוי המחירים של מה שהחזקת. לפי מחירי סגירה שבועיים, בלי דיבידנדים ובלי מניות בשקלים.</div></details>`;
 }
 const kfmt = v => { const a = Math.abs(v); return (v < 0 ? '-$' : '$') + (a >= 1e6 ? (a / 1e6).toFixed(a >= 1e7 ? 1 : 2) + 'M' : a >= 1e3 ? Math.round(a / 1e3) + 'K' : Math.round(a)); };
-// trades typed before a split (price ~k times that week's split-adjusted close): offer to convert them, on the user's click
+// Splits and reverse splits. history.json "spl" lists each symbol's official splits ({SYM: [[date, ratio]]}, ratio = new shares
+// per old share: 2 for 2-for-1, 0.05 for 1-for-20). Its weekly closes are split-adjusted, so a trade typed with the
+// price of its day, before a later split, is off from that week's close by the product of the splits after it.
+// Those trades are converted on their own (qty × ratio, price ÷ ratio, same money), and a note says so with an undo.
+const histWeek = date => { const D = HIST.d, n = D.length; if (date < D[0]) return -1; let lo = 0, hi = n - 1; while (lo < hi){ const m = (lo + hi + 1) >> 1; if (D[m] <= date) lo = m; else hi = m - 1; } return lo; };
+const histCloseAt = (sym, date) => { const a = HIST.s[sym], i = histWeek(date); if (!a || i < 0) return null; for (let j = i; j >= 0 && j > i - 3; j--) if (a[j] != null) return a[j]; return null; };
+const splitWord = r => r >= 1 ? `ספליט ${+r.toFixed(3)} ל-1` : `איחוד מניות 1 ל-${+(1 / r).toFixed(3)}`;
+function applySplits(){
+  if (!HIST || !HIST.d || !HIST.s || !HIST.spl) return false;
+  const ign = S.splitIgnore || {}, news = {}; let changed = false;
+  for (const t of S.tx){
+    if (t.type === 'dividend' || !t.price || !t.qty || (S.stocks[t.sym] || {}).cur === 'ILS') continue;
+    const evs = (HIST.spl[t.sym] || []).filter(e => e[0] > t.date && e[1] > 0 && !ign[t.sym + ':' + e[0]]).sort((a, b) => a[0].localeCompare(b[0]));
+    if (!evs.length) continue;
+    const c = histCloseAt(t.sym, t.date); if (!c) continue;
+    const lr = Math.log(t.price / c); if (Math.abs(lr) < 0.3) continue;   // already in today's share terms
+    // the splits the trade missed are the latest ones (older ones were already in the numbers when it was typed or imported)
+    let best = null;
+    for (let j = 1; j <= evs.length; j++){
+      const use = evs.slice(evs.length - j), f = use.reduce((a, e) => a * e[1], 1), d = Math.abs(lr - Math.log(f));
+      if (Math.abs(Math.log(f)) >= 0.3 && d < 0.3 && (!best || d < best.d)) best = {use, f, d};
+    }
+    if (!best) continue;
+    t.spl0 ||= {qty: t.qty, price: t.price};
+    t.qty = +(t.qty * best.f).toFixed(6); t.price = +(t.price / best.f).toFixed(6);
+    t.note = ((t.note || '') + ' (עודכן ל' + best.use.map(e => splitWord(e[1]) + ' מ-' + dmy(e[0])).join(', ') + ')').trim();
+    const key = t.sym + ':' + best.use.map(x => x[0]).join(',');
+    (news[key] ||= {sym: t.sym, evs: best.use, f: best.f, ids: []}).ids.push(t.id);
+    changed = true;
+  }
+  if (changed){ (S.splitNews ||= []).push(...Object.values(news)); }
+  return changed;
+}
+function splitNewsBanner(){
+  return (S.splitNews || []).map((x, i) => {
+    const q = (key) => { let n = 0; for (const t of S.tx) if (t.sym === x.sym && t.type !== 'dividend') n += (t.type === 'sell' ? -1 : 1) * (key === 'old' && t.spl0 && x.ids.includes(t.id) ? t.spl0.qty : t.qty); return +n.toFixed(4); };
+    const nowQ = q('new'), oldQ = q('old');
+    return `<div class="panel splitnote"><div><b>עדכנתי את ${esc(x.sym)} לפי ${x.evs.length > 1 ? 'אירועי ההון' : 'אירוע ההון'}: ${x.evs.map(e => splitWord(e[1]) + ' ב-' + dmy(e[0])).join(', ')}</b>
+    <div class="nm">${nowQ > 0 ? `מספר המניות שלך עכשיו ${nowQ.toLocaleString('en-US')} במקום ${oldQ.toLocaleString('en-US')}, ` : ''}הכמות והמחיר עודכנו ב-${x.ids.length === 1 ? 'עסקה אחת' : x.ids.length + ' עסקאות'}. הסכום ששילמת והרווח לא משתנים, רק מספר המניות והמחיר למניה.</div></div>
+    <div class="splitbtns"><button type="button" class="btn" data-splitok="${i}">הבנתי</button><button type="button" class="btn ghost" data-splitundo="${i}">בטל את העדכון</button></div></div>`;
+  }).join('');
+}
+// a held stock whose price stopped updating while the others still do: often a merger, a delisting or a new symbol
+function staleBanner(openUS){
+  if (!quoteTime) return '';
+  const old = openUS.filter(p => { const q = Q[ySym(p.sym)]; return q && q.t && quoteTime - q.t > 7 * 864e5 && !(S.staleIgnore || {})[p.sym + ':' + q.t]; });
+  return old.map(p => { const q = Q[ySym(p.sym)];
+    return `<div class="panel splitnote"><div><b>המחיר של ${esc(p.sym)} לא התעדכן מאז ${dmy(new Date(q.t).toISOString().slice(0, 10))}</b>
+    <div class="nm">כששאר המניות מתעדכנות ורק זו לא, בדרך כלל החברה מוזגה, נקנתה, יצאה מהמסחר או שינתה סימול. כדאי לבדוק אצל הברוקר מה קיבלת תמורתה ולעדכן כאן.</div></div>
+    <div class="splitbtns"><button type="button" class="btn ghost" data-staleok="${esc(p.sym)}:${q.t}">הבנתי</button></div></div>`; }).join('');
+}
+app.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-staleok]'); if (!b) return; (S.staleIgnore ||= {})[b.dataset.staleok] = 1; render(true); save(); });
+// without official split data: trades whose price is ~k times (or 1/k of) that week's split-adjusted close, offered on a click
 function splitFinds(){
   if (!HIST || !HIST.d || !HIST.s) return [];
-  const D = HIST.d, n = D.length, ign = S.splitIgnore || {}, by = {};
-  const wk = date => { if (date < D[0]) return -1; let lo = 0, hi = n - 1; while (lo < hi){ const m = (lo + hi + 1) >> 1; if (D[m] <= date) lo = m; else hi = m - 1; } return lo; };
+  const ign = S.splitIgnore || {}, by = {};
   for (const t of S.tx){
     if (t.type === 'dividend' || !t.price || (S.stocks[t.sym] || {}).cur === 'ILS') continue;
-    const a = HIST.s[t.sym], i = wk(t.date); if (!a || i < 0) continue;
-    let c = null; for (let j = i; j >= 0 && j > i - 3; j--) if (a[j] != null){ c = a[j]; break; }
-    if (!c) continue;
-    const r = t.price / c; if (r < 1.8) continue;
-    const k = Math.round(r); if (Math.abs(r / k - 1) >= 0.12 || ign[t.sym + ':' + k]) continue;
+    if (HIST.spl && (HIST.spl[t.sym] || []).some(e => e[0] > t.date)) continue;   // a known split: applySplits handles it
+    const c = histCloseAt(t.sym, t.date); if (!c) continue;
+    const r = t.price / c; let k;
+    if (r >= 1.8){ k = Math.round(r); if (Math.abs(r / k - 1) >= 0.12) continue; }
+    else if (r <= 0.55){ const m = [2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 40, 50, 100].find(m => Math.abs(r * m - 1) < 0.12); if (!m) continue; k = -m; }
+    else continue;
+    if (ign[t.sym + ':' + k]) continue;
     (by[t.sym + ':' + k] ||= {sym: t.sym, k, ids: []}).ids.push(t.id);
   }
   return Object.values(by);
 }
 function splitBanner(){
   const f = splitFinds(); if (!f.length) return '';
-  return f.map(x => `<div class="panel splitnote"><div><b>נראה שב-${esc(x.sym)} היה ספליט של 1 ל-${x.k}</b> אחרי ${x.ids.length === 1 ? 'עסקה אחת שלך' : x.ids.length + ' עסקאות שלך'}: המחיר שרשמת גבוה פי ${x.k} מהמחיר ההיסטורי המתוקן של אותו שבוע. לכן הכמות והמחיר הישנים לא מתיישבים עם המחיר של היום.
-    <div class="nm">עדכון יכפיל את הכמות ב-${x.k} ויחלק את המחיר ב-${x.k} בעסקאות האלה. הסכום ששילמת לא משתנה.</div></div>
-    <div class="splitbtns"><button type="button" class="btn" data-splitfix="${esc(x.sym)}:${x.k}">עדכן את העסקאות</button><button type="button" class="btn ghost" data-splitign="${esc(x.sym)}:${x.k}">זה לא ספליט</button></div></div>`).join('');
+  return f.map(x => { const m = Math.abs(x.k), rev = x.k < 0;
+    return `<div class="panel splitnote"><div><b>נראה שב-${esc(x.sym)} היה ${rev ? `איחוד מניות (ספליט הפוך) של ${m} ל-1` : `ספליט של 1 ל-${m}`}</b> אחרי ${x.ids.length === 1 ? 'עסקה אחת שלך' : x.ids.length + ' עסקאות שלך'}: המחיר שרשמת ${rev ? 'נמוך' : 'גבוה'} פי ${m} מהמחיר ההיסטורי המתוקן של אותו שבוע. לכן הכמות והמחיר הישנים לא מתיישבים עם המחיר של היום.
+    <div class="nm">עדכון ${rev ? 'יחלק' : 'יכפיל'} את הכמות ${rev ? 'ב-' : 'ב-'}${m} ו${rev ? 'יכפיל' : 'יחלק'} את המחיר ב-${m} בעסקאות האלה. הסכום ששילמת לא משתנה.</div></div>
+    <div class="splitbtns"><button type="button" class="btn" data-splitfix="${esc(x.sym)}:${x.k}">עדכן את העסקאות</button><button type="button" class="btn ghost" data-splitign="${esc(x.sym)}:${x.k}">זה לא ספליט</button></div></div>`; }).join('');
 }
 app.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('[data-splitfix],[data-splitign]'); if (!b) return;
-  if (b.dataset.splitign){ (S.splitIgnore ||= {})[b.dataset.splitign] = 1; }
+  const b = e.target.closest && e.target.closest('[data-splitfix],[data-splitign],[data-splitok],[data-splitundo]'); if (!b) return;
+  if (b.dataset.splitok != null){ (S.splitNews || []).splice(+b.dataset.splitok, 1); }
+  else if (b.dataset.splitundo != null){
+    const x = (S.splitNews || [])[+b.dataset.splitundo]; if (!x) return;
+    const ig = (S.splitIgnore ||= {}); for (const ev of x.evs) ig[x.sym + ':' + ev[0]] = 1;
+    if (x.f) ig[x.sym + ':' + (x.f >= 1 ? Math.round(x.f) : -Math.round(1 / x.f))] = 1;   // and don't offer the same fix as a guess
+    for (const t of S.tx) if (x.ids.includes(t.id) && t.spl0){ t.qty = t.spl0.qty; t.price = t.spl0.price; delete t.spl0; t.note = (t.note || '').replace(/\s*\(עודכן ל[^)]*\)/g, '').trim(); }
+    S.splitNews.splice(+b.dataset.splitundo, 1);
+  }
+  else if (b.dataset.splitign){ (S.splitIgnore ||= {})[b.dataset.splitign] = 1; }
   else {
     const x = splitFinds().find(y => y.sym + ':' + y.k === b.dataset.splitfix); if (!x) return;
-    for (const t of S.tx) if (x.ids.includes(t.id)){ t.qty = +(t.qty * x.k).toFixed(6); t.price = +(t.price / x.k).toFixed(6); t.note = ((t.note || '') + ` (עודכן לספליט 1:${x.k})`).trim(); }
+    const f = x.k > 0 ? x.k : 1 / -x.k, lbl = x.k > 0 ? `ספליט 1:${x.k}` : `איחוד ${-x.k}:1`;
+    for (const t of S.tx) if (x.ids.includes(t.id)){ t.qty = +(t.qty * f).toFixed(6); t.price = +(t.price / f).toFixed(6); t.note = ((t.note || '') + ` (עודכן ל${lbl})`).trim(); }
   }
   render(true); save();
 });
@@ -2527,6 +2592,7 @@ function submitIl(){
   render(true); save(); if (ych) refreshQuotes();
 }
 function render(keepForm){
+  if (applySplits()) save();
   const formState = keepForm ? readForm() : null;
   const ilState = {}; app.querySelectorAll('#ilForm input, #ilEditForm input, #ilSellForm input, #ilSellForm select, #ilSaleForm input').forEach(el => { ilState[el.id] = el.value; });
   const {pos, tot, sales} = compute();
@@ -2621,7 +2687,7 @@ function render(keepForm){
     </div>
     ${(() => { const a = ilCards(openIL), g = grandCards(list, sales); return a || g ? `<div class="cards ilcards"><div class="ilcards-h">מניות בשקלים${g ? ` · כל התיק יחד (דולר לפי שער ${fxRate().toFixed(3)})` : ''}</div>${a}${g}</div>` : ''; })()}
 
-    ${splitBanner()}
+    ${splitNewsBanner()}${splitBanner()}${staleBanner(openUS)}
     ${insights(openUS, salesUS, tot, B)}
     ${ideasPanel(openUS)}
     ${histPanel()}

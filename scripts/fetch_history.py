@@ -11,6 +11,8 @@ Also "hi3": the highest weekly high of each symbol in the last 3 years, {"p": pr
 Also "div": per-share dividend facts for each symbol (last 12 months, last payment, payments a year,
 next ex-dividend date when Yahoo has one, 5-year growth of the yearly dividend).
 And "sec": the sector of each stock, or for a fund its split by sector (plus its bond and cash share).
+And "spl": stock splits and reverse splits since START, {SYMBOL: [["YYYY-MM-DD", ratio], ...]}, ratio = new shares
+per old share (2 for a 2-for-1 split, 0.05 for a 1-for-20 reverse split). The site uses it to fix trades typed before one.
 """
 import json, sys, time
 from datetime import datetime, timezone
@@ -18,7 +20,7 @@ from datetime import datetime, timezone
 START = "2015-01-01"
 
 
-def weekly(symbol, highs=None, ye=None):
+def weekly(symbol, highs=None, ye=None, spl=None):
     import yfinance as yf
     import pandas as pd
     t = yf.Ticker(symbol)
@@ -29,6 +31,16 @@ def weekly(symbol, highs=None, ye=None):
         hh = hh[hh.index >= pd.Timestamp.now() - pd.Timedelta(days=3 * 365)]
         if len(hh):
             highs[symbol] = {"p": round(float(hh.max()), 4), "d": hh.idxmax().strftime("%Y-%m-%d")}
+    if spl is not None:
+        try:
+            sp = t.splits
+            if sp is not None and not sp.empty:
+                sp.index = sp.index.tz_localize(None)
+                ev = [[d.strftime("%Y-%m-%d"), round(float(r), 6)] for d, r in sp.items() if r and float(r) > 0 and d >= pd.Timestamp(START)]
+                if ev:
+                    spl[symbol] = ev
+        except Exception as e:
+            print(f"splits {symbol}: {e}", file=sys.stderr)
     close = h["Close"].dropna()
     if close.empty:
         raise RuntimeError("no data")
@@ -124,8 +136,8 @@ def main(src, dst, universe=None):
             old = json.load(f)
     except Exception:
         pass
-    highs, yends = {}, {}
-    spy = weekly("SPY", highs, yends)
+    highs, yends, splits = {}, {}, {}
+    spy = weekly("SPY", highs, yends, splits)
     dates = spy.index
     out = {"updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
            "d": [d.strftime("%Y-%m-%d") for d in dates], "s": {}, "failed": []}
@@ -139,13 +151,14 @@ def main(src, dst, universe=None):
         if sym == "SPY":
             continue
         try:
-            out["s"][sym] = aligned(weekly(sym, highs, yends))
+            out["s"][sym] = aligned(weekly(sym, highs, yends, splits))
         except Exception as e:
             out["failed"].append(sym)
             print(f"failed {sym}: {e}", file=sys.stderr)
         time.sleep(0.4)
     out["hi3"] = highs
     out["ye"] = yends
+    out["spl"] = splits
     out["div"] = {}
     for sym in ["SPY"] + [x for x in symbols if x != "SPY"]:
         try:

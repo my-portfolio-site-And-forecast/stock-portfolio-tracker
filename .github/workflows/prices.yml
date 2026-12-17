@@ -29,7 +29,7 @@ jobs:
       - name: Weekly price history (refreshed once a day, otherwise kept from the data branch)
         run: |
           curl -sfL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/data/history.json" -o history.json || true
-          fresh=$(python3 -c "import json,sys,datetime as d;h=json.load(open('history.json'));t=d.datetime.fromisoformat(h['updated']);print(int((d.datetime.now(d.timezone.utc)-t).total_seconds()<72000 and 'hi3' in h and 'ye' in h and 'VOO' in h['s'] and any(v.get('etf') for v in (h.get('sec') or {}).values())))" 2>/dev/null || echo 0)
+          fresh=$(python3 -c "import json,sys,datetime as d;h=json.load(open('history.json'));t=d.datetime.fromisoformat(h['updated']);print(int((d.datetime.now(d.timezone.utc)-t).total_seconds()<72000 and 'hi3' in h and 'ye' in h and 'spl' in h and 'VOO' in h['s'] and any(v.get('etf') for v in (h.get('sec') or {}).values())))" 2>/dev/null || echo 0)
           if [ "$fresh" != "1" ] || [ "${{ github.event_name }}" != "schedule" ]; then python3 scripts/fetch_history.py symbols.txt history.json universe.txt || true; fi
       - name: Analyst ratings and price targets (the stalest ~40 stocks each run, so each one is refreshed about daily)
         run: |
