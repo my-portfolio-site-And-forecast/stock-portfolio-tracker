@@ -187,6 +187,25 @@ tbody tr:hover td.total[class*="t-"]{filter:brightness(1.06)}
 .setwrap summary::-webkit-details-marker{display:none}
 .setwrap summary::before{content:"⚙ "}
 .setwrap .settings{margin-top:10px}
+.ideas h3{font-size:15px;margin:16px 0 8px}
+.mv-sub{font-size:12.5px;margin-top:-4px}
+.mv-ix{margin:10px 0 4px;font-size:14px}
+.mv-foot{font-size:12px;margin:6px 0 8px}
+.mv-sec td,.mv-sec th{text-align:right}
+.mk{font-size:11.5px;padding:2px 8px;border-radius:99px;white-space:nowrap}
+.mk.lack{background:var(--accent-soft);color:var(--accent)}
+.mk.much{background:rgba(220,120,40,.14);color:#c0661d}
+.idea-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
+.idea,.firm{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:linear-gradient(180deg,var(--card),var(--bg))}
+.idea-h,.firm-h{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px}
+.idea-h b{font-size:17px}
+.idea-px{margin-inline-start:auto;font-weight:600}
+.idea ul{margin:0;padding-inline-start:16px;font-size:13px;line-height:1.6}
+.firm{font-size:13.5px;line-height:1.55}
+.firm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;margin-top:10px}
+.mv-more{margin-top:12px}
+.mv-disc{margin-top:14px;font-size:12px;color:var(--muted);border-top:1px dashed var(--line);padding-top:10px}
+.btn-link{margin-top:8px;background:none;border:0;color:var(--accent);cursor:pointer;font:inherit;font-size:13px;padding:4px 0}
 @media (min-width:900px){.ins-grid{grid-template-columns:repeat(4,1fr)}}
 @media (max-width:640px){table.sticky1 td:first-child .nm{max-width:110px;overflow:hidden;text-overflow:ellipsis}}
 /* allocation + dividends */
@@ -613,7 +632,7 @@ async function refreshQuotes(){
   if (!liveFx || !liveEur){ try { const j = await getJSON('https://open.er-api.com/v6/latest/USD'); if (j && j.rates && j.rates.ILS){ if (!liveFx) liveFx = j.rates.ILS; if (!liveEur && j.rates.EUR) liveEur = j.rates.ILS / j.rates.EUR; } } catch(e){} }
   quoteState = ok ? 'ok' : 'error';
   saveQuoteCache(); refreshing = false;
-  loadHistory();
+  loadHistory(); loadMarket();
   safeRender();
 }
 const missingSyms = () => dataSyms ? [...new Set(Object.keys(S.stocks).filter(s => !(S.stocks[s].manual) && !S.stocks[s].bank && (S.stocks[s].cur !== 'ILS' || S.stocks[s].yahoo) && !Q[ySym(s)]).map(ySym))] : [];
@@ -2145,6 +2164,112 @@ function sectorItems(open, B){
   return items.length > 1 ? items : null;
 }
 
+// ---- investment ideas from the market: analyst consensus per stock (analysts.json, refreshed by the GitHub Action)
+// plus the big firms' sector views and famous investors' 13F moves (market-views.json in the repo, updated weekly) ----
+const AN_URL = `https://raw.githubusercontent.com/${REPO}/data/analysts.json`, MV_URL = 'market-views.json', LS_MKT = 'portfolio-tracker-market';
+let AN = null, MV = null, mktGot = 0;
+try { const m = JSON.parse(localStorage.getItem(LS_MKT) || 'null'); if (m){ AN = m.an || null; MV = m.mv || null; mktGot = m.got || 0; } } catch(e){}
+async function loadMarket(){
+  if (AN && MV && Date.now() - mktGot < 3 * 3600e3) return;
+  const h = Math.floor(Date.now() / 3600e3);
+  const [a, m] = await Promise.all([getJSON(AN_URL + '?t=' + h).catch(() => null), getJSON(MV_URL + '?t=' + h).catch(() => null)]);
+  if (a && a.a) AN = a;
+  if (m && m.firms) MV = m;
+  if (a || m){ if (a && m) mktGot = Date.now(); try { localStorage.setItem(LS_MKT, JSON.stringify({an: AN, mv: MV, got: mktGot})); } catch(e){} safeRender(); }
+}
+const SEC_KEYS = ['technology', 'financial_services', 'healthcare', 'consumer_cyclical', 'communication_services', 'industrials',
+  'consumer_defensive', 'energy', 'basic_materials', 'utilities', 'realestate'];
+const REC_HE = {strong_buy: 'קנייה חזקה', buy: 'קנייה', hold: 'החזק', underperform: 'תת-תשואה', sell: 'מכירה'};
+const recHe = a => REC_HE[a.k] || (a.m <= 1.6 ? 'קנייה חזקה' : a.m <= 2.5 ? 'קנייה' : a.m <= 3.5 ? 'החזק' : 'מכירה');
+// sector picture: your share of each sector (funds count by their split), the S&P 500's (VOO's split) and the firms' votes
+function marketSectors(open){
+  const mine = {}; let total = 0;
+  for (const p of open){
+    const v = toBase(p.value, p.cur); if (!(v > 0)) continue; total += v;
+    const w = HIST && HIST.sec && (HIST.sec[ySym(p.sym)] || {}).w; if (!w) continue;
+    for (const [k, f] of Object.entries(w)) mine[k] = (mine[k] || 0) + v * f;
+  }
+  const bench = (HIST && HIST.sec && ((HIST.sec.VOO || HIST.sec.SPY || {}).w)) || {};
+  const bsum = SEC_KEYS.reduce((a, k) => a + (bench[k] || 0), 0) || 1; // stocks only, so the 11 sectors add up to 100%
+  const out = {};
+  for (const k of SEC_KEYS){
+    const over = (MV && MV.firms || []).filter(f => (f.over || []).includes(k)).map(f => f.firm);
+    const under = (MV && MV.firms || []).filter(f => (f.under || []).includes(k)).map(f => f.firm);
+    const me = total ? (mine[k] || 0) / total : 0, sp = (bench[k] || 0) / bsum, gap = sp - me;
+    // tilt: firms' votes, plus a nudge toward sectors you hold much less of than the market, and away from ones you hold far more of
+    const tilt = over.length - under.length + (gap > 0.03 ? 1 : 0) + (gap > 0.08 ? 1 : 0) - (gap < -0.08 ? 1 : 0) - (gap < -0.15 ? 1 : 0);
+    out[k] = {k, me, sp, gap, over, under, tilt, has: !!(bench[k] != null)};
+  }
+  return {rows: out, total, haveBench: Object.keys(bench).length > 0};
+}
+function marketIdeas(open, secs, nIdeas = 8){
+  if (!AN || !AN.a) return [];
+  const tot = open.reduce((a, p) => a + Math.max(0, toBase(p.value, p.cur)), 0) || 1;
+  const held = {}; open.forEach(p => { held[ySym(p.sym)] = (held[ySym(p.sym)] || 0) + Math.max(0, toBase(p.value, p.cur)) / tot; });
+  const bought = {}, sold = {};
+  (MV && MV.investors || []).forEach(iv => { const who = iv.name.split(' (')[0];
+    (iv.buys || []).forEach(s => (bought[s] ||= []).push(who)); (iv.sells || []).forEach(s => (sold[s] ||= []).push(who)); });
+  const list = [];
+  for (const [sym, a] of Object.entries(AN.a)){
+    if (!(a.m > 0) || a.m > 2.3 || !(a.n >= 8) || !(a.tp > 0)) continue;
+    const q = Q[sym], px = (q && q.price) || a.px; if (!(px > 0)) continue;
+    const up = a.tp / px - 1; if (up < 0.05) continue;
+    if ((held[sym] || 0) > 0.05) continue; // already a big holding
+    const w = HIST && HIST.sec && (HIST.sec[sym] || {}).w;
+    const sk = w ? Object.keys(w)[0] : null, sr = sk && secs.rows[sk];
+    const score = Math.min(up, 0.5) * 100 + (2.5 - a.m) * 12 + Math.log2(a.n) * 2 + (sr ? sr.tilt * 5 : 0)
+      + (bought[sym] ? 4 * bought[sym].length : 0) - (sold[sym] ? 3 * sold[sym].length : 0);
+    list.push({sym, a, px, up, sk, sr, score, held: held[sym] || 0, bought: bought[sym] || [], sold: sold[sym] || []});
+  }
+  list.sort((x, y) => y.score - x.score);
+  const out = [], per = {};
+  for (const x of list){ // at most 2 ideas per sector, so the list itself is spread out
+    const k = x.sk || 'other'; if ((per[k] || 0) >= 2) continue;
+    per[k] = (per[k] || 0) + 1; out.push(x); if (out.length >= nIdeas) break;
+  }
+  return out;
+}
+let ideasN = 8;
+function ideasPanel(open){
+  if (!open.length || (!AN && !MV)) return '';
+  const secs = marketSectors(open), ideas = marketIdeas(open, secs, ideasN);
+  const P = v => (v * 100).toFixed(v > 0 && v < 0.1 ? 1 : 0) + '%';
+  const L = v => `<span dir="ltr">${v}</span>`;
+  const rows = Object.values(secs.rows).filter(r => r.me > 0.002 || r.sp > 0.002 || r.over.length || r.under.length).sort((a, b) => b.sp - a.sp);
+  const mark = r => r.gap > 0.03 ? `<span class="mk lack">פחות מהשוק</span>` : r.gap < -0.08 ? `<span class="mk much">הרבה מעל השוק</span>` : '';
+  const votes = r => (r.over.length ? `<span class="up" title="${esc(r.over.join(', '))}">▲${r.over.length}</span>` : '') + (r.under.length ? ` <span class="down" title="${esc(r.under.join(', '))}">▼${r.under.length}</span>` : '') || '<span class="nm">—</span>';
+  const secTable = secs.haveBench ? `<div class="tablewrap"><table class="mv-sec"><thead><tr><th>סקטור</th><th>אצלך</th><th>ב-S&P 500</th><th>בתי השקעות</th><th></th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td>${esc(SECTOR_HE[r.k] || r.k)}</td><td>${P(r.me)}</td><td>${P(r.sp)}</td><td>${votes(r)}</td><td>${mark(r)}</td></tr>`).join('')}
+    </tbody></table></div><div class="nm mv-foot">▲ כמה בתי השקעות ממליצים על משקל יתר בסקטור, ▼ כמה על תת-משקל (העבר עכבר לשמות). "אצלך" כולל את הפיצול של הקרנות שבתיק.</div>` : '';
+  const card = x => {
+    const why = [];
+    why.push(`${x.a.n} אנליסטים: <b>${recHe(x.a)}</b> ${L('(' + x.a.m.toFixed(1) + ')')}`);
+    why.push(`יעד ממוצע ${L('$' + x.a.tp.toFixed(0))} · <b class="up">${L('+' + (x.up * 100).toFixed(0) + '%')}</b> מהמחיר`);
+    if (x.sr) why.push(`${esc(SECTOR_HE[x.sk] || '')}: אצלך ${P(x.sr.me)} מול ${P(x.sr.sp)} בשוק${x.sr.over.length ? ` · ${x.sr.over.length} בתי השקעות בעד` : ''}${x.sr.under.length ? ` · ${x.sr.under.length} נגד` : ''}`);
+    if (x.bought.length) why.push(`קנו ברבעון האחרון: ${esc(x.bought.join(', '))}`);
+    if (x.sold.length) why.push(`<span class="down">מכרו: ${esc(x.sold.join(', '))}</span>`);
+    if (x.held) why.push(`כבר בתיק: ${P(x.held)}`);
+    return `<div class="idea"><div class="idea-h"><b dir="ltr">${esc(x.sym)}</b><span class="nm">${esc(x.a.nm || '')}</span><span class="idea-px" dir="ltr">$${x.px.toFixed(2)}</span></div><ul>${why.map(w => `<li>${w}</li>`).join('')}</ul></div>`;
+  };
+  const firms = (MV && MV.firms || []).map(f => `<div class="firm"><div class="firm-h"><b>${esc(f.firm)}</b>${f.target ? `<span class="nm">יעד S&P 500 לסוף 2027: <span dir="ltr">${f.target.toLocaleString('en-US')}</span></span>` : ''}<span class="nm">${esc(f.date.split('-').reverse().join('/'))}</span></div><div>${esc(f.view)}</div>${f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener" class="nm">מקור</a>` : ''}</div>`).join('');
+  const invs = (MV && MV.investors || []).map(iv => `<div class="firm"><div class="firm-h"><b>${esc(iv.name)}</b><span class="nm">${esc(iv.period)}</span></div><div><span class="up">קנו/הגדילו:</span> <span dir="ltr">${esc((iv.buys || []).join(', ') || '—')}</span></div><div><span class="down">מכרו/הקטינו:</span> <span dir="ltr">${esc((iv.sells || []).join(', ') || '—')}</span></div>${iv.url ? `<a href="${esc(iv.url)}" target="_blank" rel="noopener" class="nm">מקור</a>` : ''}</div>`).join('');
+  const ix = MV && MV.index;
+  const anDate = AN && AN.updated ? dmy(AN.updated.slice(0, 10)) : null;
+  return `<div class="panel ideas" id="ideas"><h2>רעיונות להשקעה לפי השוק</h2>
+    <div class="nm mv-sub">${anDate ? `דירוגי אנליסטים: עודכן ${anDate} (מתעדכן כל יום)` : 'דירוגי אנליסטים: נטענים בהרצה הבאה של העדכון האוטומטי'}${MV ? ` · דעות בתי השקעות ומשקיעים: ${dmy(MV.updated)} (מתעדכן כל שבוע)` : ''}</div>
+    ${ix ? `<div class="mv-ix">ממוצע יעדי הבנקים ל-S&P 500 בסוף 2027: <b dir="ltr">${ix.avgTarget.toLocaleString('en-US')}</b>, כ-${L('+' + ((ix.avgTarget / ix.close - 1) * 100).toFixed(0) + '%')} מ-${L(ix.close.toLocaleString('en-US'))} (${dmy(ix.closeDate)}).</div>` : ''}
+    ${secTable ? `<h3>הפיזור שלך מול השוק</h3>${secTable}` : ''}
+    <h3>מניות שכדאי לבדוק</h3>
+    ${ideas.length ? `<div class="nm mv-foot">מניות שרוב האנליסטים ממליצים לקנות, עם מחיר יעד גבוה מהמחיר היום, מדורגות גם לפי הסקטורים שחסרים בתיק שלך ושבתי ההשקעות ממליצים עליהם. עד 2 לכל סקטור.</div>
+      <div class="idea-grid">${ideas.map(card).join('')}</div>
+      ${ideasN < 16 ? `<button type="button" class="btn-link" data-ideas-more>עוד רעיונות</button>` : ''}` : `<div class="nm">${AN ? 'אין כרגע מניות שעומדות בתנאים.' : 'הנתונים של האנליסטים ייטענו אחרי ההרצה הבאה של העדכון האוטומטי (עד כמה שעות).'}</div>`}
+    ${firms ? `<details class="mv-more"><summary>מה אומרים בתי ההשקעות הגדולים על 2027 (${MV.firms.length})</summary><div class="firm-grid">${firms}</div></details>` : ''}
+    ${invs ? `<details class="mv-more"><summary>מה קנו ומכרו משקיעים מפורסמים (דוחות 13F)</summary><div class="firm-grid">${invs}</div></details>` : ''}
+    <div class="mv-disc">זה ריכוז של מה שאנליסטים ובתי השקעות מפרסמים, מסונן לפי הפיזור של התיק שלך. זו לא המלצה אישית ולא ייעוץ השקעות: אנליסטים טועים לא מעט, ויעדי מחיר הם הערכה בלבד. לפני השקעה כדאי לבדוק בעצמך או עם יועץ מורשה.</div>
+  </div>`;
+}
+app.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-ideas-more]')){ ideasN = 16; render(true); } });
+
 // How each summary number is calculated: an (i) next to the label shows it on hover or tap.
 const INFO = {
   'שווי התיק': 'כמות כפול המחיר העדכני, לכל המניות בדולרים שבידיך. מתחת: כמה שילמת עליהן כולל עמלות קנייה. לא כולל מניות בשקלים.',
@@ -2498,6 +2623,7 @@ function render(keepForm){
 
     ${splitBanner()}
     ${insights(openUS, salesUS, tot, B)}
+    ${ideasPanel(openUS)}
     ${histPanel()}
 
     ${tablesFor(listUS, openUS, closedUS, salesUS, false, B)}
