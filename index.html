@@ -428,6 +428,15 @@ td.total{min-width:96px}
 .nwa-h{font-size:12px;color:var(--muted)}
 .nwrates{font-size:12.5px;color:var(--muted);display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:-4px 0 12px}
 .nwrates input{width:80px;padding:4px 8px;direction:ltr}
+.nwft{width:100%;border-collapse:collapse;font-size:13.5px}
+.nwft th{font-size:12px;color:var(--muted);font-weight:600;text-align:start;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.nwft td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+.nwft input{padding:4px 6px;direction:ltr}
+.nwft tfoot td{border-bottom:0}
+.nwfees .toolbar label{display:flex;gap:6px;align-items:center}
+.nwfees .toolbar input{padding:4px 6px;direction:ltr}
+.nwfh{font-size:15px;margin:16px 0 6px}
+.nwfacts{margin:0;padding-inline-start:20px;display:grid;gap:6px;font-size:13.5px;line-height:1.55}
 .nwwrap{position:relative}
 .fcapp{margin-bottom:4px}
 .fcgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;margin-top:16px}
@@ -1154,7 +1163,70 @@ function wealthPage(){
       ${nwAccOpen ? nwAccPanel(N) : ''}
       ${rows.length ? nwTable(N, rows) : `<div class="empty">אין עדיין עדכונים. "+ עדכון חדש" מוסיף שורה עם התאריך של היום.</div>`}
       <p class="hint" style="margin-top:10px">כל שורה היא תמונת מצב. "+ עדכון חדש" מעתיק את הסכומים מהשורה האחרונה, ואז משנים רק מה שזז.${N.acc.some(a => a.auto) ? ' בחשבונות שמקורם באתר (מסומנים "חי"), השורה העליונה מתעדכנת לבד לפי שווי המניות באתר, עד שמוסיפים שורה חדשה.' : ''} סכום בדולר או ביורו מוזינים במטבע שלו, והוא מומר לשקלים לפי השער של אותה שורה. הכול נשמר בדפדפן, בגיבוי ובסנכרון יחד עם המניות.</p>
-    </div>`;
+    </div>
+    ${nwFeesPanel(N, L)}`;
+}
+// ---- management fees (דמי ניהול) per account: what they cost now and over 10/20 years, against public reference levels ----
+// a.fee = {b: % of balance per year, d: % of each deposit, m: monthly deposit ₪}; S.nw.feeR = assumed yearly return % before fees
+const NW_FEE_TYPES = new Set(['pension', 'study', 'gemel', 'kids', 'sec', 'other']);
+const NW_DEP_TYPES = new Set(['pension', 'study', 'gemel', 'kids']);
+// reference levels with their public source (checked 2026-12)
+const NW_FEE_REF = {
+  pension: {b: 0.22, d: 1, name: 'קרן פנסיה נבחרת (ברירת מחדל)', note: 'ממוצע בענף ב-2024: 1.57% מהפקדה ו-0.15% מהצבירה (<a href="https://www.bizportal.co.il/longtermsavings/news/article/20042295" target="_blank" rel="noopener">ביזפורטל, לפי דוח הממונה</a>). התקרה בחוק: 6% ו-0.5%.',
+    src: 'https://www.bizportal.co.il/longtermsavings/news/article/834173', srcName: 'ביזפורטל: קרנות ברירת המחדל'},
+  study: {b: 0.55, d: 0, name: 'ממוצע בקופות גמל והשתלמות (2024)', note: 'התקרה בחוק: 1.05% מהצבירה ו-4% מהפקדה. גופים רבים גובים פחות מהממוצע.',
+    src: 'https://www.gov.il/BlobFolder/news/press_0083/he/Commisioner%20Report%20Design%20B_chapter4%20ver%206.0_digital.pdf', srcName: 'דוח הממונה על שוק ההון לשנת 2024, פרק ד'},
+};
+NW_FEE_REF.gemel = NW_FEE_REF.kids = NW_FEE_REF.study;
+const nwFeeR = () => { const r = Number(S.nw && S.nw.feeR); return isFinite(r) && S.nw.feeR !== '' && S.nw.feeR != null ? r : 5; };
+// value after n years: yearly deposits (minus the deposit fee) and growth (minus the balance fee)
+function nwFeeFv(bal, f, n, r){ let v = bal; const dep = 12 * (Number(f.m) || 0) * (1 - (Number(f.d) || 0) / 100), g = r / 100 - (Number(f.b) || 0) / 100; for (let i = 0; i < n; i++) v = (v + dep) * (1 + g); return v; }
+const nwFeeCost = (bal, f, n, r) => nwFeeFv(bal, {m: f.m}, n, r) - nwFeeFv(bal, f, n, r);
+function nwFeesPanel(N, L){
+  if (!L) return '';
+  const accs = N.acc.filter(a => NW_FEE_TYPES.has(a.type));
+  const cash = nwSum(L, a => a.type === 'cash'), r = nwFeeR();
+  const rows = accs.map(a => {
+    const bal = Math.max(0, nwIls(Number(L.v[a.id]) || 0, a.cur, L)), f = a.fee || {}, dep = NW_DEP_TYPES.has(a.type), ref = NW_FEE_REF[a.type];
+    const has = (f.b != null || (dep && f.d != null)) && (bal > 0 || Number(f.m) > 0);
+    const year = bal * (Number(f.b) || 0) / 100 + 12 * (Number(f.m) || 0) * (Number(f.d) || 0) / 100;
+    const c10 = has ? nwFeeCost(bal, f, 10, r) : 0, c20 = has ? nwFeeCost(bal, f, 20, r) : 0;
+    const save20 = has && ref ? c20 - nwFeeCost(bal, {...ref, m: f.m}, 20, r) : 0;
+    return {a, bal, f, dep, ref, has, year, c10, c20, save20};
+  });
+  const inp = (a, k, v, step, w, ph, lbl) => `<input class="nwf" data-id="${a.id}:${k}" type="number" inputmode="decimal" step="${step}" min="0" value="${v != null ? esc(v) : ''}" placeholder="${ph}" aria-label="${esc(a.name)}: ${lbl}" style="width:${w}px">`;
+  const body = rows.map(x => `<tr>
+      <td><b>${esc(x.a.name || '—')}</b><div class="nm">${esc(x.a.grp || '')}${x.a.grp ? ' · ' : ''}${NW_TYPES[x.a.type] || ''}</div></td>
+      <td class="num">${fmt(x.bal, 'ILS', 0)}</td>
+      <td>${inp(x.a, 'b', x.f.b, '0.01', 74, x.ref ? x.ref.b : '0.00', 'דמי ניהול מהצבירה באחוזים')}</td>
+      <td>${x.dep ? inp(x.a, 'd', x.f.d, '0.01', 74, x.ref ? x.ref.d : '0.00', 'דמי ניהול מהפקדה באחוזים') : '<span class="nm">—</span>'}</td>
+      <td>${x.dep ? inp(x.a, 'm', x.f.m, '100', 96, '0', 'הפקדה חודשית בשקלים') : '<span class="nm">—</span>'}</td>
+      <td class="num">${x.has ? fmt(x.year, 'ILS', 0) : '<span class="nm">—</span>'}</td>
+      <td class="num">${x.has ? fmt(x.c10, 'ILS', 0) : ''}</td>
+      <td class="num">${x.has ? fmt(x.c20, 'ILS', 0) : ''}</td>
+      <td class="num">${!x.ref ? '<span class="nm">אין נתון השוואה</span>' : !x.has ? `<span class="nm">${x.ref.d ? x.ref.d + '% מהפקדה + ' : ''}${x.ref.b}% מהצבירה</span>` : x.save20 > 50 ? `<span class="neg">יקר ב-${fmt(x.save20, 'ILS', 0)}</span>` : '<span class="pos">ברמה או זול יותר</span>'}</td></tr>`).join('');
+  const T = rows.reduce((t, x) => ({year: t.year + x.year, c10: t.c10 + x.c10, c20: t.c20 + x.c20, save: t.save + Math.max(0, x.save20)}), {year: 0, c10: 0, c20: 0, save: 0});
+  // facts to decide where to hold, from the user's own numbers
+  const facts = [];
+  const big = rows.filter(x => x.save20 > 50).sort((p, q) => q.save20 - p.save20);
+  if (big.length) facts.push(`<li><b>דמי ניהול מעל רמת ההשוואה:</b> ${big.slice(0, 3).map(x => `${esc(x.a.name)} (${fmt(x.save20, 'ILS', 0)} ב-20 שנה)`).join(', ')}. מעבר לגוף או מסלול זול יותר, או משא ומתן מול הגוף הקיים, לא עולה מס ולא מאבד ותק. כדאי לבדוק גם את "הוצאות ניהול ההשקעות" שנגבות בנוסף.</li>`);
+  const missing = rows.filter(x => !x.has && x.bal > 0);
+  if (missing.length) facts.push(`<li><b>חסרים דמי ניהול:</b> ${missing.map(x => esc(x.a.name)).join(', ')}. הם מופיעים בדוח השנתי או באתר הגוף, ובמסלקה הפנסיונית (הר הכסף) אפשר לראות את כל החשבונות במקום אחד.</li>`);
+  if (cash > 0) facts.push(`<li><b>עו"ש ומזומן: ${fmt(cash, 'ILS', 0)}</b>${nwSum(L) ? ` (${(cash / nwSum(L) * 100).toFixed(0)}% מכל הכסף)` : ''}. בעו"ש הכסף בדרך כלל לא מקבל ריבית. כל 1% ריבית בשנה על הסכום הזה הוא ${fmt(cash / 100, 'ILS', 0)}. כסף שלא צריך בחודשים הקרובים אפשר להחזיק בפיקדון או בקרן כספית, שמשלמים בערך את ריבית בנק ישראל. מקובל להשאיר בצד כרית ביטחון של כמה חודשי הוצאות.</li>`);
+  if (N.acc.some(a => a.type === 'study')) facts.push('<li><b>קרן השתלמות:</b> אחרי 6 שנים (או 3 לגיל פרישה) אפשר למשוך, והרווח פטור ממס כל עוד ההפקדות בתוך התקרה. לכן זה בדרך כלל המקום הראשון לכסף לטווח בינוני-ארוך, לפני חשבון מסחר שבו כל מכירה ברווח חייבת ב-25% מס.</li>');
+  facts.push('<li><b>קופת גמל להשקעה:</b> אפשר להפקיד עד התקרה השנתית ולמשוך מתי שרוצים. ברווח משלמים 25% מס רק במשיכה, ומעבר בין מסלולים או גופים לא נחשב מכירה, כך שהמס נדחה. במשיכה כקצבה מגיל 60 הרווח פטור.</li>');
+  facts.push('<li><b>מה דמי ניהול שווים:</b> בטווח ארוך דמי ניהול מהצבירה כבדים יותר מדמי ניהול מהפקדה, כי הם נגבים כל שנה מכל הכסף שנצבר. ככל שהיתרה גדלה, ההבדל בין 0.2% ל-0.8% גדל.</li>');
+  return `<div class="panel nwfees"><div class="toolbar"><h2>דמי ניהול</h2>
+      <label class="nm" for="nwFeeR">תשואה שנתית משוערת לפני דמי ניהול <input id="nwFeeR" type="number" step="0.5" min="0" max="20" value="${esc(r)}" style="width:64px">%</label></div>
+    ${accs.length ? `<div class="tablewrap"><table class="nwft"><thead><tr><th>חשבון</th><th>יתרה <bdi class="nm">${esc(dmy(L.date))}</bdi></th><th>% מהצבירה בשנה</th><th>% מהפקדה</th><th>הפקדה חודשית ₪</th><th>עלות השנה</th><th>עלות ב-10 שנים</th><th>עלות ב-20 שנים</th><th>מול רמת השוואה (20 שנה)</th></tr></thead>
+      <tbody>${body}</tbody>
+      ${T.year ? `<tfoot><tr><td><b>סה"כ</b></td><td></td><td></td><td></td><td></td><td class="num"><b>${fmt(T.year, 'ILS', 0)}</b></td><td class="num"><b>${fmt(T.c10, 'ILS', 0)}</b></td><td class="num"><b>${fmt(T.c20, 'ILS', 0)}</b></td><td class="num">${T.save > 50 ? `<b class="neg">${fmt(T.save, 'ILS', 0)}</b>` : ''}</td></tr></tfoot>` : ''}</table></div>` : '<div class="empty">אין עדיין חשבונות פנסיה, השתלמות, גמל או ני"ע. מוסיפים ב"עריכת חשבונות".</div>'}
+    <p class="hint">"עלות ב-10/20 שנים" = כמה פחות יהיה בחשבון בגלל דמי הניהול, כולל הרווח שהיה נצבר על הכסף הזה, לפי התשואה המשוערת וההפקדה החודשית. הסכומים בשקלים של היום, בלי אינפלציה. האפור בתיבות הוא רמת ההשוואה.</p>
+    <p class="hint">רמות השוואה: פנסיה מול <a href="${NW_FEE_REF.pension.src}" target="_blank" rel="noopener">קרנות הפנסיה הנבחרות</a> (עד 1% מהפקדה ו-0.22% מהצבירה). ${NW_FEE_REF.pension.note} השתלמות וגמל מול הממוצע בענף, כ-0.55% מהצבירה (<a href="${NW_FEE_REF.study.src}" target="_blank" rel="noopener">${NW_FEE_REF.study.srcName}</a>). ${NW_FEE_REF.study.note}</p>
+    <h3 class="nwfh">מה כדאי לדעת לפני שמחליטים איפה להחזיק</h3>
+    <ul class="nwfacts">${facts.join('')}</ul>
+    <p class="hint">זה חישוב ומידע כללי לפי הנתונים שהזנת, לא ייעוץ השקעות או ייעוץ פנסיוני אישי. לפני מעבר כדאי לבדוק גם מסלול השקעה, ביטוחים (בפנסיה) ותשואות לאורך זמן, למשל באתרי גמל-נט ופנסיה-נט של רשות שוק ההון.</p>
+  </div>`;
 }
 function nwAccPanel(N){
   const types = t => Object.entries(NW_TYPES).map(([k, v]) => `<option value="${k}" ${t === k ? 'selected' : ''}>${v}</option>`).join('');
@@ -1275,6 +1347,14 @@ app.addEventListener('click', e => {
 app.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'nwEur'){ const v = parseFloat(t.value); if (v > 0){ nwData().eur = v; render(true); save(); } return; }
+  if (t.id === 'nwFeeR'){ const v = parseFloat(t.value); nwData().feeR = isFinite(v) && v >= 0 ? v : 5; render(true); save(); return; }
+  if (t.classList.contains('nwf')){
+    const [id, k] = t.dataset.id.split(':'), a = S.nw && S.nw.acc.find(x => x.id === id); if (!a) return;
+    const f = a.fee || (a.fee = {}), v = parseFloat(t.value);
+    if (t.value.trim() === '' || !isFinite(v) || v < 0) delete f[k]; else f[k] = v;
+    if (!Object.keys(f).length) delete a.fee;
+    render(true); save(); return;
+  }
   const N = S.nw, c = t.classList; if (!N || !t.dataset || !t.dataset.id || !/^nw/.test(t.className)) return;
   const [id, f] = t.dataset.id.split(':');
   if (c.contains('nwaf')){
@@ -1297,7 +1377,7 @@ app.addEventListener('change', e => {
   }
   render(true); save();
 });
-app.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches && e.target.matches('.nwt input, .nwa input')){ e.preventDefault(); e.target.blur(); } });
+app.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches && e.target.matches('.nwt input, .nwa input, .nwft input, #nwFeeR')){ e.preventDefault(); e.target.blur(); } });
 
 // ---- "תחזיות": assumptions and projections. Part 1: dividends ----
 // S.plan = {app: {fwd, yld, yoc, g12, g5, years: {year: amount}, months: [12 amounts]}, div: {src, base, g, y, extra, monthly, years, drip, tax}}
@@ -3602,7 +3682,8 @@ function aiPortfolio(){
   const L = nwSorted()[0];
   return {base_currency: S.base, usd_ils: r2(fxRate()), totals_excluding_ILS: {value: r2(tot.value), cost: r2(tot.cost), unrealized: r2(tot.unreal), realized: r2(tot.realized), dividends: r2(tot.div), day_change: r2(tot.day)},
     open, closed, sales_count: sales.length,
-    net_worth_latest: L && S.nw && S.nw.acc.length ? {date: L.date, total_ils: Math.round(nwSum(L))} : null};
+    net_worth_latest: L && S.nw && S.nw.acc.length ? {date: L.date, total_ils: Math.round(nwSum(L)),
+      accounts: S.nw.acc.map(a => ({name: a.name, group: a.grp || '', type: a.type, value_ils: Math.round(nwIls(Number(L.v[a.id]) || 0, a.cur, L)), ...(a.fee ? {fee_pct_of_balance: a.fee.b, fee_pct_of_deposit: a.fee.d, monthly_deposit_ils: a.fee.m} : {})}))} : null};
 }
 
 function aiRun(name, a){
