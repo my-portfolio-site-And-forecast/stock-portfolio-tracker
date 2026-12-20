@@ -555,6 +555,41 @@ tr.lot td{font-size:13px}
   .nwt input{width:92px}
   .nwt input.nwd{width:118px}
 }
+.aifab{position:fixed;left:18px;bottom:18px;z-index:60;width:56px;height:56px;border-radius:50%;border:0;background:var(--accent);color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer;display:grid;place-items:center}
+.aifab:hover{filter:brightness(1.08)}
+.aifab[hidden],.aibox[hidden],.aiset[hidden]{display:none}
+.aibox{position:fixed;left:18px;bottom:18px;z-index:61;width:min(400px,calc(100vw - 36px));height:min(600px,calc(100vh - 36px));background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden}
+.aibox header{display:flex;align-items:center;gap:6px;padding:10px 12px;background:var(--accent);color:#fff}
+.aibox header b{font-size:15px}
+.aibox .aisp{flex:1}
+.aibox header .aib{color:#fff;border-color:rgba(255,255,255,.35)}
+.aib{background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:3px 9px;font:inherit;font-size:13px;cursor:pointer}
+.aib:hover{background:rgba(127,127,127,.12)}
+.aiset{padding:12px;border-bottom:1px solid var(--line);font-size:13px;display:grid;gap:8px;background:var(--accent-soft)}
+.aiset p{margin:0;line-height:1.5}
+.aiset label{display:grid;gap:4px}
+.aiset input,.aiset select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.aisetb{display:flex;gap:8px;align-items:center}
+.ailog{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.aim{max-width:88%;padding:8px 11px;border-radius:12px;line-height:1.5;font-size:14px;white-space:normal;overflow-wrap:anywhere}
+.aim.me{align-self:flex-start;background:var(--accent);color:#fff;border-bottom-right-radius:4px}
+.aim.bot{align-self:flex-end;background:var(--bg);border:1px solid var(--line);border-bottom-left-radius:4px}
+.aim.err{color:var(--down)}
+.aim .aili{display:block}
+.aim code{font-size:12px;background:rgba(127,127,127,.15);padding:0 4px;border-radius:4px}
+.aiact{align-self:center;display:flex;gap:8px;align-items:center;background:var(--accent-soft);color:var(--accent);font-size:13px;border-radius:10px;padding:5px 10px;max-width:96%}
+.aiact.undone{opacity:.55;text-decoration:line-through}
+.aidots{display:inline-flex;gap:4px}
+.aidots i{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:aib 1s infinite ease-in-out}
+.aidots i:nth-child(2){animation-delay:.15s} .aidots i:nth-child(3){animation-delay:.3s}
+@keyframes aib{0%,80%,100%{opacity:.3}40%{opacity:1}}
+@media (prefers-reduced-motion: reduce){.aidots i{animation:none}}
+.aiform{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line);align-items:flex-end}
+.aiform textarea{flex:1;resize:none;font:inherit;font-size:15px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);height:42px;min-height:0;max-height:140px;box-sizing:border-box;width:auto;direction:rtl;unicode-bidi:plaintext;font-family:inherit}
+.aibox.busy .aiform button{opacity:.5}
+@media (max-width:640px){.aibox{left:0;bottom:0;width:100vw;height:100dvh;border-radius:0}.aifab{left:14px;bottom:14px}}
+@media print{.aifab,.aibox{display:none}}
+.aibox .btn{margin:0;width:auto;padding:8px 16px}
 </style>
 </head>
 <body>
@@ -3512,6 +3547,230 @@ function refreshSyncLabel(){
   const sub = app.querySelector('.hero .sub'); if (!sub) return;
   sub.textContent = sub.textContent.replace(/ · (מסנכרן…|הסנכרון נכשל|מסונכרן \S+|סנכרון פעיל)$/, '') + (syncText() ? ' · ' + syncText() : '');
 }
+
+// ---- personal assistant chat: Claude API with the user's own key (kept only in this browser) ----
+const LS_AI = 'portfolio-tracker-ai';
+const AI_SDK = './vendor/anthropic-sdk-1.23.0.mjs';
+const AI_MODELS = {'claude-opus-5-5': 'Opus 5.5 (הכי חכם)', 'claude-sonnet-5-5': 'Sonnet 5.5 (זול יותר)', 'claude-haiku-5-5': 'Haiku 5.5 (הכי זול)'};
+let AI = {}; try { AI = JSON.parse(localStorage.getItem(LS_AI) || '{}') || {}; } catch(e){}
+if (!AI_MODELS[AI.model]) AI.model = 'claude-opus-5-5';
+const aiStore = () => { try { localStorage.setItem(LS_AI, JSON.stringify(AI)); } catch(e){} };
+let aiClient = null, aiClientKey = '', aiBusy = false, aiMsgs = [], aiUndo = [];
+const r2 = v => v == null || !isFinite(v) ? null : Math.round(v * 100) / 100;
+
+const AI_TOOLS = [
+  {name: 'get_portfolio', description: 'Current holdings, closed positions, totals, exchange rate and the latest net-worth snapshot. Call it before answering any question about the portfolio.', input_schema: {type: 'object', properties: {}}},
+  {name: 'list_transactions', description: 'Transactions (buy/sell/dividend), newest first. Each has an id you can pass to delete_transaction.', input_schema: {type: 'object', properties: {symbol: {type: 'string', description: 'Only this symbol (optional)'}, limit: {type: 'integer', description: 'Max rows, default 30'}}}},
+  {name: 'add_transaction', description: 'Record a buy, sell or dividend payment. For a symbol not yet in the portfolio (buy only), currency defaults to USD. Prices are per unit in the security\'s currency; for ILS securities give price_agorot instead of price.', input_schema: {type: 'object', properties: {
+    type: {type: 'string', enum: ['buy', 'sell', 'dividend']},
+    symbol: {type: 'string', description: 'Ticker, e.g. JEPQ; for Israeli securities the security number'},
+    qty: {type: 'number', description: 'Units (buy/sell)'},
+    price: {type: 'number', description: 'Price per unit in USD (buy/sell, USD securities)'},
+    price_agorot: {type: 'number', description: 'Price per unit in agorot (buy/sell, ILS securities)'},
+    fee: {type: 'number', description: 'Commission in the security\'s currency, default 0'},
+    amount: {type: 'number', description: 'Dividend amount received, net after tax (dividend only)'},
+    date: {type: 'string', description: 'YYYY-MM-DD, default today'},
+    currency: {type: 'string', enum: ['USD', 'ILS'], description: 'Only for a new symbol'},
+    name: {type: 'string', description: 'Security name, only for a new symbol (optional)'},
+    note: {type: 'string'}
+  }, required: ['type', 'symbol']}},
+  {name: 'delete_transaction', description: 'Delete one transaction by id (from list_transactions).', input_schema: {type: 'object', properties: {id: {type: 'number'}}, required: ['id']}},
+  {name: 'set_dividend_total', description: 'Set the running total of dividends received so far for a holding (the user tracks dividends as a running total per stock, net after tax). Replaces the previous total.', input_schema: {type: 'object', properties: {symbol: {type: 'string'}, total: {type: 'number'}}, required: ['symbol', 'total']}},
+  {name: 'set_price', description: 'Set a manual current price for a holding whose price is typed by hand (mainly Israeli/ILS securities). For ILS give agorot.', input_schema: {type: 'object', properties: {symbol: {type: 'string'}, price: {type: 'number', description: 'USD per unit'}, price_agorot: {type: 'number', description: 'Agorot per unit (ILS)'}}, required: ['symbol']}}
+];
+
+const aiSystem = () => `You are the personal assistant inside the user's stock-portfolio tracking website. The user writes Hebrew; always answer in Hebrew, short and clear, like a helpful friend. Today is ${today()}.
+You can read the portfolio and change it with tools. Rules:
+- Always use the tools for facts about the portfolio; never guess numbers.
+- When the user reports a trade (e.g. "קניתי 20 JEPQ ב-54.57"), record it with add_transaction. If quantity or price is missing, ask first. Date defaults to today unless they say otherwise. After recording, confirm in one line what was added.
+- Dividends the user reports are already net of tax.
+- Israeli (ILS) securities are identified by security number and priced in agorot.
+- Holdings in ILS are excluded from the site's top-level totals; mention that if relevant.
+- Capital gains tax is 25%; cost basis is ${S.method === 'avg' ? 'average cost' : 'FIFO'}.
+- Before deleting anything, make sure you have the right transaction; say what you deleted.
+- Each change appears in the chat with an undo button, so you don't need to ask for confirmation on clear requests.
+- You are not a licensed advisor; you may discuss the portfolio and give general views, without promising returns.`;
+
+function aiPortfolio(){
+  const {pos, tot, sales} = compute();
+  const open = [], closed = [];
+  for (const p of Object.values(pos)){
+    const row = {symbol: p.sym, name: p.name, currency: p.cur};
+    if (p.qty > 0) open.push(Object.assign(row, {qty: r2(p.qty), avg_cost: r2(p.avg), price: r2(p.price), price_source: p.src, value: r2(p.value), cost: r2(p.cost), unrealized: r2(p.unreal), unrealized_pct: r2(p.unrealPct * 100), day_change_pct: r2(p.dayChg * 100), dividends: r2(p.div), realized: r2(p.realized)}));
+    else closed.push(Object.assign(row, {realized: r2(p.realized), dividends: r2(p.div)}));
+  }
+  const L = nwSorted()[0];
+  return {base_currency: S.base, usd_ils: r2(fxRate()), totals_excluding_ILS: {value: r2(tot.value), cost: r2(tot.cost), unrealized: r2(tot.unreal), realized: r2(tot.realized), dividends: r2(tot.div), day_change: r2(tot.day)},
+    open, closed, sales_count: sales.length,
+    net_worth_latest: L && S.nw && S.nw.acc.length ? {date: L.date, total_ils: Math.round(nwSum(L))} : null};
+}
+
+function aiRun(name, a){
+  const sym = String(a.symbol || '').trim().toUpperCase();
+  if (name === 'get_portfolio') return {result: aiPortfolio()};
+  if (name === 'list_transactions'){
+    const rows = S.tx.filter(t => !sym || t.sym === sym).sort((x, y) => y.date.localeCompare(x.date) || y.id - x.id).slice(0, Math.min(+a.limit || 30, 200));
+    return {result: rows.map(t => Object.assign({}, t, {currency: (S.stocks[t.sym] || {}).cur || 'USD'}))};
+  }
+  const st = S.stocks[sym];
+  if (name === 'add_transaction'){
+    const type = a.type, date = /^\d{4}-\d{2}-\d{2}$/.test(a.date || '') ? a.date : today();
+    if (!sym) return {error: 'missing symbol'};
+    if (!['buy', 'sell', 'dividend'].includes(type)) return {error: 'bad type'};
+    const id = Math.max(Date.now(), ...S.tx.map(t => +t.id || 0)) + 1, note = String(a.note || '');
+    if (type === 'dividend'){
+      if (!st) return {error: `${sym} is not in the portfolio`};
+      if (!(a.amount > 0)) return {error: 'missing amount'};
+      S.tx.push({id, type, sym, date, amount: +a.amount, note});
+      return {result: {added: true, id}, label: `דיבידנד ${sym} · ${fmt(+a.amount, st.cur || 'USD')} · ${dmy(date)}`};
+    }
+    const cur = st ? (st.cur || 'USD') : (a.currency === 'ILS' ? 'ILS' : 'USD');
+    const price = cur === 'ILS' ? (a.price_agorot != null ? a.price_agorot / 100 : a.price) : (a.price != null ? a.price : a.price_agorot);
+    const qty = +a.qty, fee = +a.fee || 0;
+    if (!(qty > 0) || !(price >= 0)) return {error: 'missing qty or price'};
+    if (type === 'sell'){
+      if (!st) return {error: `${sym} is not in the portfolio`};
+      const held = heldQty(sym); if (qty > held + 1e-9) return {error: `only ${held} units held`};
+    }
+    let isNew = false;
+    if (!st){ const q = Q[cur === 'ILS' ? sym + '.TA' : sym]; S.stocks[sym] = {name: String(a.name || '') || (q && q.name) || '', cur, price, priceDate: date}; if (cur === 'ILS') S.stocks[sym].manual = true; isNew = true; }
+    S.tx.push({id, type, sym, date, qty, price, fee, note});
+    const pr = cur === 'ILS' ? ag(price) : fmt(price, cur);
+    return {result: {added: true, id, new_symbol: isNew}, isNew, label: `${type === 'buy' ? 'קנייה' : 'מכירה'} ${qty} ${sym} ב-${pr}${fee ? ` + עמלה ${fmt(fee, cur)}` : ''} · ${dmy(date)}`};
+  }
+  if (name === 'delete_transaction'){
+    const i = S.tx.findIndex(t => t.id === +a.id); if (i < 0) return {error: 'no such transaction'};
+    const t = S.tx[i]; S.tx.splice(i, 1);
+    if (!S.tx.some(x => x.sym === t.sym) && S.stocks[t.sym] && !S.stocks[t.sym].bank) delete S.stocks[t.sym];
+    return {result: {deleted: t}, label: `נמחקה ${({buy: 'קנייה', sell: 'מכירה', dividend: 'דיבידנד'})[t.type] || 'עסקה'} ${t.sym} מ-${dmy(t.date)}`};
+  }
+  if (!st) return {error: `${sym} is not in the portfolio`};
+  if (name === 'set_dividend_total'){
+    if (!(a.total >= 0)) return {error: 'bad total'};
+    st.divTotal = +a.total; st.divDate = today();
+    return {result: {ok: true}, label: `סך דיבידנדים ${sym} = ${fmt(+a.total, st.cur || 'USD')}`};
+  }
+  if (name === 'set_price'){
+    const p = st.cur === 'ILS' ? (a.price_agorot != null ? a.price_agorot / 100 : a.price) : (a.price != null ? a.price : a.price_agorot);
+    if (!(p >= 0)) return {error: 'bad price'};
+    st.price = +p; st.priceDate = today(); st.manual = true;
+    return {result: {ok: true}, label: `מחיר ${sym} = ${st.cur === 'ILS' ? ag(+p) : fmt(+p, st.cur || 'USD')}`};
+  }
+  return {error: 'unknown tool'};
+}
+
+// ---- chat UI (lives outside #app so re-renders don't touch it) ----
+const aiFab = document.createElement('button');
+aiFab.className = 'aifab'; aiFab.type = 'button'; aiFab.title = 'העוזר האישי'; aiFab.setAttribute('aria-label', 'העוזר האישי');
+aiFab.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm3 6.5a1.5 1.5 0 1 0 0 .01zm5 0a1.5 1.5 0 1 0 0 .01zm5 0a1.5 1.5 0 1 0 0 .01z"/></svg>';
+const aiBox = document.createElement('section');
+aiBox.className = 'aibox'; aiBox.hidden = true; aiBox.setAttribute('aria-label', 'העוזר האישי');
+aiBox.innerHTML = `<header><b>העוזר האישי</b><span class="aisp"></span><button type="button" class="aib" data-ai="new" title="שיחה חדשה">שיחה חדשה</button><button type="button" class="aib" data-ai="set" title="הגדרות">⚙</button><button type="button" class="aib" data-ai="close" aria-label="סגור">✕</button></header>
+<div class="aiset" hidden>
+  <p>העוזר עובד עם Claude דרך מפתח API שלך. יוצרים מפתח ב-<a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> (צריך להוסיף שם קרדיט; משלמים לפי שימוש, בדרך כלל אגורות עד שקלים בודדים לשיחה). המפתח נשמר רק בדפדפן הזה, לא בגיבוי ולא בסנכרון.</p>
+  <label>מפתח API <input type="password" id="aiKey" autocomplete="off" placeholder="sk-ant-..." dir="ltr"></label>
+  <label>מודל <select id="aiModel">${Object.entries(AI_MODELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+  <div class="aisetb"><button type="button" class="btn" data-ai="save">שמור</button><button type="button" class="aib" data-ai="forget">מחק מפתח</button></div>
+</div>
+<div class="ailog" aria-live="polite"></div>
+<form class="aiform"><textarea id="aiIn" rows="1" placeholder="כתוב הודעה…" dir="auto"></textarea><button type="submit" class="btn" aria-label="שלח">שלח</button></form>`;
+document.body.append(aiFab, aiBox);
+const aiLog = aiBox.querySelector('.ailog'), aiIn = aiBox.querySelector('#aiIn'), aiSet = aiBox.querySelector('.aiset');
+
+function aiMd(s){ // tiny markdown: bold, inline code, bullets, line breaks
+  return esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>')
+    .split('\n').map(l => /^\s*[-*•]\s+/.test(l) ? '<span class="aili">• ' + l.replace(/^\s*[-*•]\s+/, '') + '</span>' : l).join('<br>').replace(/<\/span><br>/g, '</span>');
+}
+function aiAdd(cls, html){ const d = document.createElement('div'); d.className = 'aim ' + cls; d.setAttribute('dir', 'auto'); d.innerHTML = html; aiLog.append(d); aiLog.scrollTop = aiLog.scrollHeight; return d; }
+function aiHello(){
+  aiLog.innerHTML = '';
+  aiAdd('bot', AI.key ? 'היי! אפשר לכתוב לי עסקאות ("קניתי 20 JEPQ ב-54.57", "קיבלתי דיבידנד 12$ מ-SCHD") או לשאול על התיק ("כמה הרווחתי השנה?", "מה המניה הכי חזקה שלי?").' : 'כדי להתחיל צריך מפתח API של Claude. לחץ על ⚙ למעלה והדבק אותו.');
+}
+function aiOpenSet(open){ aiSet.hidden = !open; if (open){ aiBox.querySelector('#aiKey').value = AI.key || ''; aiBox.querySelector('#aiModel').value = AI.model; } }
+function aiToggle(open){
+  aiBox.hidden = !open; aiFab.hidden = open;
+  if (open){ if (!aiLog.children.length) aiHello(); if (!AI.key) aiOpenSet(true); else aiIn.focus(); import(AI_SDK).catch(() => {}); }
+}
+aiFab.addEventListener('click', () => aiToggle(true));
+aiBox.addEventListener('click', e => {
+  const b = e.target.closest('[data-ai]'); if (!b) return;
+  const k = b.dataset.ai;
+  if (k === 'close') aiToggle(false);
+  else if (k === 'set') aiOpenSet(aiSet.hidden);
+  else if (k === 'new'){ if (aiBusy) return; aiMsgs = []; aiUndo = []; aiHello(); }
+  else if (k === 'save'){ AI.key = aiBox.querySelector('#aiKey').value.trim(); AI.model = aiBox.querySelector('#aiModel').value; aiStore(); aiOpenSet(false); if (!aiMsgs.length) aiHello(); aiIn.focus(); }
+  else if (k === 'forget'){ delete AI.key; aiStore(); aiBox.querySelector('#aiKey').value = ''; aiHello(); }
+  else if (k === 'undo'){
+    const i = +b.dataset.i, u = aiUndo[i]; if (!u || u.done || aiBusy) return;
+    const ts = S._ts; S = JSON.parse(u.snap); if (ts) S._ts = ts;
+    for (let j = i; j < aiUndo.length; j++) if (!aiUndo[j].done){ aiUndo[j].done = true; const c = aiLog.querySelector(`.aiact[data-i="${j}"]`); if (c){ c.classList.add('undone'); const ub = c.querySelector('button'); if (ub) ub.remove(); } }
+    aiMsgs.push({role: 'user', content: '[הערת מערכת: המשתמש לחץ "בטל" ושחזר את התיק למצב שלפני: ' + u.label + (aiUndo.length - i > 1 ? ' (וגם את הפעולות שאחריה)' : '') + ']'});
+    aiMsgs.push({role: 'assistant', content: 'הבנתי, הפעולה בוטלה.'});
+    render(true); save();
+  }
+});
+aiIn.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); aiBox.querySelector('.aiform').requestSubmit(); } });
+aiIn.addEventListener('input', () => { aiIn.style.height = '42px'; aiIn.style.height = Math.min(Math.max(aiIn.scrollHeight + 2, 42), 140) + 'px'; });
+aiBox.querySelector('.aiform').addEventListener('submit', e => { e.preventDefault(); aiSend(); });
+
+function aiErr(err){
+  const s = err && err.status, m = String((err && (err.error && err.error.error && err.error.error.message || err.message)) || '');
+  if (s === 401) return 'המפתח לא תקין. בדוק אותו בהגדרות (⚙).';
+  if (/credit balance/i.test(m)) return 'נגמר הקרדיט בחשבון Claude. אפשר להוסיף ב-console.anthropic.com תחת Billing.';
+  if (s === 429) return 'יותר מדי בקשות כרגע. נסה שוב בעוד דקה.';
+  if (s === 529 || s >= 500) return 'השרת של Claude עמוס כרגע. נסה שוב עוד מעט.';
+  if (!s) return 'אין חיבור לשרת. בדוק את האינטרנט ונסה שוב.';
+  return 'משהו השתבש: ' + esc(m.slice(0, 200));
+}
+
+async function aiSend(){
+  const text = aiIn.value.trim(); if (!text || aiBusy) return;
+  if (!AI.key){ aiOpenSet(true); return; }
+  aiIn.value = ''; aiIn.style.height = '42px';
+  aiAdd('me', esc(text));
+  const startLen = aiMsgs.length;
+  aiMsgs.push({role: 'user', content: text});
+  aiBusy = true; aiBox.classList.add('busy');
+  const wait = aiAdd('bot wait', '<span class="aidots"><i></i><i></i><i></i></span>');
+  try {
+    if (!aiClient || aiClientKey !== AI.key){ const {default: Anthropic} = await import(AI_SDK); aiClient = new Anthropic({apiKey: AI.key, dangerouslyAllowBrowser: true}); aiClientKey = AI.key; }
+    let changed = false, newSym = false;
+    for (let round = 0; round < 12; round++){
+      const req = {model: AI.model, max_tokens: 16000, system: aiSystem(), tools: AI_TOOLS, messages: aiMsgs, cache_control: {type: 'ephemeral'}, output_config: {effort: 'low'}};
+      if (AI.model !== 'claude-haiku-5-5'){ req.betas = ['server-side-fallback-2026-07-01']; req.fallbacks = 'default'; }
+      const res = await aiClient.beta.messages.create(req);
+      if (res.stop_reason === 'refusal'){ aiMsgs.length = startLen; aiAdd('bot', 'לא יכולתי לענות על זה. נסה לנסח אחרת.'); break; }
+      aiMsgs.push({role: 'assistant', content: res.content});
+      const txt = res.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
+      if (txt) aiLog.insertBefore(Object.assign(document.createElement('div'), {className: 'aim bot', dir: 'auto', innerHTML: aiMd(txt)}), wait);
+      const uses = res.content.filter(b => b.type === 'tool_use');
+      if (res.stop_reason !== 'tool_use' || !uses.length){ if (res.stop_reason === 'max_tokens') aiAdd('bot', '(התשובה נקטעה)'); break; }
+      const results = [];
+      for (const u of uses){
+        const snap = JSON.stringify(Object.assign({}, S, {_ts: undefined}));
+        let out; try { out = aiRun(u.name, u.input || {}); } catch(err){ out = {error: String(err && err.message || err)}; }
+        if (out.label){
+          changed = true; if (out.isNew) newSym = true;
+          const i = aiUndo.push({snap, label: out.label}) - 1;
+          const c = document.createElement('div'); c.className = 'aim aiact'; c.dataset.i = i; c.setAttribute('dir', 'rtl');
+          c.innerHTML = `<span>✓ ${esc(out.label)}</span><button type="button" class="aib" data-ai="undo" data-i="${i}">בטל</button>`;
+          aiLog.insertBefore(c, wait);
+        }
+        results.push({type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(out.error ? {error: out.error} : out.result), is_error: !!out.error});
+      }
+      aiMsgs.push({role: 'user', content: results});
+      if (changed){ render(true); save(); changed = false; }
+      if (round === 11) aiAdd('bot', '(עצרתי אחרי הרבה צעדים, אפשר להמשיך בהודעה נוספת)');
+    }
+    if (newSym) refreshQuotes();
+  } catch(err){
+    aiMsgs.length = startLen; // drop the unfinished turn so the conversation stays valid (changes already made keep their undo buttons)
+    aiAdd('bot err', aiErr(err));
+  } finally {
+    wait.remove(); aiBusy = false; aiBox.classList.remove('busy'); aiLog.scrollTop = aiLog.scrollHeight;
+  }
+}
+
 
 function loadLocal(){
   try { const ls = localStorage.getItem(LS_KEY); if (ls){ const d = JSON.parse(ls); if (d && Array.isArray(d.tx)) { S = d; if (S.fxAuto === undefined) S.fxAuto = true; render(true); } } } catch(e){}
