@@ -4,7 +4,7 @@
 Writes analysts.json: {"updated": ISO time, "a": {SYMBOL: {...}}} where each entry has
   m  = average analyst rating (1 = strong buy ... 5 = sell), k = Yahoo's label (buy, strong_buy, hold...),
   n  = number of analysts, tp = average 12-month price target, hi / lo = highest / lowest target,
-  px = price when fetched, nm = company name, t = when fetched (YYYY-MM-DDTHH, UTC).
+  px = price when fetched, tr = average rating now, 1, 2 and 3 months ago (same 1-5 scale), nm = company name, t = when fetched (YYYY-MM-DDTHH, UTC).
 Funds have no analyst ratings and are skipped (history.json "sec" marks them with "etf").
 Each run refreshes only the stalest entries (at most LIMIT), so a full pass takes about a day of
 15-minute runs and no single run gets slow. The previous file is passed in and kept for the rest.
@@ -28,7 +28,8 @@ def read_symbols(path):
 
 def fetch(symbol):
     import yfinance as yf
-    info = yf.Ticker(symbol).get_info() or {}
+    t = yf.Ticker(symbol)
+    info = t.get_info() or {}
     if info.get("quoteType") in ("ETF", "MUTUALFUND"):
         return {"etf": 1}
     num = lambda k: float(info[k]) if isinstance(info.get(k), (int, float)) else None
@@ -37,6 +38,16 @@ def fetch(symbol):
            "hi": num("targetHighPrice"), "lo": num("targetLowPrice"),
            "px": num("currentPrice") or num("regularMarketPrice"),
            "nm": info.get("shortName") or info.get("longName") or ""}
+    try:  # monthly counts of strong buy ... strong sell, newest first (periods 0m, -1m, -2m, -3m)
+        rec = t.recommendations
+        tr = []
+        for _, r in rec.iterrows():
+            c = [float(r.get(k) or 0) for k in ("strongBuy", "buy", "hold", "sell", "strongSell")]
+            tr.append(round(sum((i + 1) * x for i, x in enumerate(c)) / sum(c), 2) if sum(c) else None)
+        if any(x is not None for x in tr):
+            out["tr"] = tr[:4]
+    except Exception:
+        pass
     return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in out.items() if v not in (None, "")}
 
 

@@ -205,6 +205,21 @@ tbody tr:hover td.total[class*="t-"]{filter:brightness(1.06)}
 .firm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;margin-top:10px}
 .mv-more{margin-top:12px}
 .mv-disc{margin-top:14px;font-size:12px;color:var(--muted);border-top:1px dashed var(--line);padding-top:10px}
+.secrow{cursor:pointer}.secrow .tw{color:var(--muted);font-size:11px}
+.secrow.on td{background:var(--accent-soft)}
+.secdrow td{background:var(--bg);white-space:normal}
+.secd{padding:6px 4px 10px;font-size:13.5px;line-height:1.6}
+.secd-h{font-weight:700;margin:10px 0 4px}
+.secd ul{margin:0;padding-inline-start:18px}
+.secd .chips{display:flex;gap:6px;flex-wrap:wrap}
+.secd .chip{border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:13px;background:var(--card)}
+.fy-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:700px){.fy-grid{grid-template-columns:1fr}}
+.fy-t{font-weight:700;font-size:14px;margin-bottom:6px}
+.fy{border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:8px;font-size:13.5px;line-height:1.6;background:var(--card)}
+.fy.add{border-inline-start:4px solid var(--up)}.fy.cut{border-inline-start:4px solid var(--down)}
+.fy-h{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14.5px}
+.fy-l{margin-top:4px}.fy .chip{border:1px solid var(--line);border-radius:99px;padding:2px 9px;font-size:12.5px;background:var(--bg)}
 .btn-link{margin-top:8px;background:none;border:0;color:var(--accent);cursor:pointer;font:inherit;font-size:13px;padding:4px 0}
 @media (min-width:900px){.ins-grid{grid-template-columns:repeat(4,1fr)}}
 @media (max-width:640px){table.sticky1 td:first-child .nm{max-width:110px;overflow:hidden;text-overflow:ellipsis}}
@@ -2294,7 +2309,93 @@ function marketIdeas(open, secs, nIdeas = 8){
   }
   return out;
 }
-let ideasN = 8;
+const SECTOR_ETF = {technology: ['XLK', 'VGT'], financial_services: ['XLF', 'VFH'], healthcare: ['XLV', 'VHT'], consumer_cyclical: ['XLY', 'VCR'],
+  communication_services: ['XLC', 'VOX'], industrials: ['XLI', 'VIS'], consumer_defensive: ['XLP', 'VDC'], energy: ['XLE', 'VDE'], basic_materials: ['XLB'],
+  utilities: ['XLU', 'VPU'], realestate: ['XLRE', 'VNQ']};
+const ETF_NAME = {XLK: 'SPDR טכנולוגיה', VGT: 'Vanguard טכנולוגיה', XLF: 'SPDR פיננסים', VFH: 'Vanguard פיננסים', XLV: 'SPDR בריאות', VHT: 'Vanguard בריאות',
+  XLY: 'SPDR צריכה מחזורית', VCR: 'Vanguard צריכה מחזורית', XLC: 'SPDR תקשורת', VOX: 'Vanguard תקשורת', XLI: 'SPDR תעשייה', VIS: 'Vanguard תעשייה',
+  XLP: 'SPDR צריכה בסיסית', VDC: 'Vanguard צריכה בסיסית', XLE: 'SPDR אנרגיה', VDE: 'Vanguard אנרגיה', XLB: 'SPDR חומרי גלם', XLU: 'SPDR תשתיות',
+  VPU: 'Vanguard תשתיות', XLRE: 'SPDR נדל״ן', VNQ: 'Vanguard נדל״ן'};
+// what the firms' sector views mean for this portfolio: sectors they favor that you hold less of than the market,
+// and sectors they dislike that you hold more of. Each with who said so, the sector funds and your holdings there.
+function firmsVsYou(open, secs){
+  const rows = Object.values(secs.rows), net = r => r.over.length - r.under.length;
+  const up = rows.filter(r => net(r) > 0 && r.gap > 0.01).sort((a, b) => net(b) - net(a) || b.gap - a.gap);
+  const down = rows.filter(r => net(r) < 0 && r.gap < -0.01).sort((a, b) => net(a) - net(b) || a.gap - b.gap);
+  const fav = rows.filter(r => net(r) > 0 && r.gap <= 0.01).sort((a, b) => net(b) - net(a));
+  const tot = open.reduce((a, p) => a + Math.max(0, toBase(p.value, p.cur)), 0) || 1;
+  const P = v => (v * 100).toFixed(v < 0.1 ? 1 : 0) + '%';
+  const holdIn = k => open.map(p => { const v = HIST && HIST.sec && HIST.sec[ySym(p.sym)]; return {p, f: v && v.w ? (v.w[k] || 0) : 0, v: Math.max(0, toBase(p.value, p.cur))}; })
+    .filter(x => x.f >= 0.5 && x.v > 0).sort((a, b) => b.v - a.v).slice(0, 6);
+  const who = r => `${r.over.length ? `<div><b class="up">ממליצים: ${esc(r.over.join(', '))}</b></div>` : ''}${r.under.length ? `<div><b class="down">נגד: ${esc(r.under.join(', '))}</b></div>` : ''}`;
+  const etfChips = k => (SECTOR_ETF[k] || []).map(s => `<span class="chip"><b dir="ltr">${s}</b>${Q[s] ? ` <span dir="ltr">$${Q[s].price.toFixed(2)}</span>` : ''}</span>`).join(' ');
+  const card = (r, kind) => { const hs = holdIn(r.k);
+    return `<div class="fy ${kind}"><div class="fy-h"><b>${esc(SECTOR_HE[r.k] || r.k)}</b><span>אצלך <b>${P(r.me)}</b> · בשוק <b>${P(r.sp)}</b></span></div>${who(r)}
+      ${kind === 'add' ? `<div class="fy-l">קרנות סל של הסקטור: ${etfChips(r.k)}</div>` : ''}
+      ${hs.length ? `<div class="fy-l nm">מה שיש לך בסקטור: <span dir="ltr">${hs.map(x => esc(x.p.sym) + ' ' + P(x.v / tot)).join(' · ')}</span></div>` : ''}</div>`; };
+  if (!up.length && !down.length && !fav.length) return '';
+  return `<h3>מה בתי ההשקעות אומרים על הפיזור שלך</h3>
+    <div class="fy-grid">
+      <div><div class="fy-t up">סקטורים שבתי ההשקעות ממליצים עליהם, ויש לך פחות מהשוק</div>${up.map(r => card(r, 'add')).join('') || '<div class="nm">אין כרגע.</div>'}</div>
+      <div><div class="fy-t down">סקטורים שבתי ההשקעות פחות אוהבים, ויש לך יותר מהשוק</div>${down.map(r => card(r, 'cut')).join('') || '<div class="nm">אין כרגע.</div>'}</div>
+    </div>
+    ${fav.length ? `<div class="nm mv-foot">סקטורים שבתי ההשקעות ממליצים עליהם ויש לך כבר לפחות כמו בשוק: <b>${fav.map(r => esc(SECTOR_HE[r.k] || r.k)).join(', ')}</b>.</div>` : ''}
+    <div class="nm mv-foot">"יותר/פחות מהשוק" לפי חלקו של הסקטור ב-S&P 500. מי שמצוין בצד של "נגד" הוא בית השקעות שהמליץ על תת-משקל בסקטור.</div>`;
+}
+// sector ETFs for the sectors the firms favor most, ranked by net votes and by how much less of it you hold than the market
+function etfIdeas(open, secs){
+  const held = new Set(open.map(p => ySym(p.sym)));
+  const rows = Object.values(secs.rows).filter(r => r.over.length > r.under.length)
+    .sort((a, b) => (b.over.length - b.under.length) - (a.over.length - a.under.length) || b.gap - a.gap);
+  if (!rows.length) return '';
+  const L = v => `<span dir="ltr">${v}</span>`, P = v => (v * 100).toFixed(v < 0.1 ? 1 : 0) + '%';
+  const cards = rows.flatMap(r => (SECTOR_ETF[r.k] || []).map(s => {
+    const q = Q[s], d = q && q.prev ? q.price / q.prev - 1 : null;
+    return `<div class="idea"><div class="idea-h"><b dir="ltr">${s}</b><span class="nm">${esc(ETF_NAME[s] || '')}</span>${q ? `<span class="idea-px" dir="ltr">$${q.price.toFixed(2)}</span>` : ''}</div><ul>
+      <li>סקטור: <b>${esc(SECTOR_HE[r.k] || r.k)}</b> · אצלך ${P(r.me)} מול ${P(r.sp)} בשוק</li>
+      <li><b class="up">ממליצים על הסקטור: ${esc(r.over.join(', '))}</b></li>
+      ${r.under.length ? `<li><b class="down">נגד: ${esc(r.under.join(', '))}</b></li>` : ''}
+      ${d != null ? `<li>היום: <span class="${cls(d)}">${L(pct(d))}</span></li>` : ''}
+      ${held.has(s) ? '<li><b>כבר בתיק שלך</b></li>' : ''}</ul></div>`; }));
+  return `<h3>קרנות סל לסקטורים שבתי ההשקעות ממליצים עליהם</h3>
+    <div class="nm mv-foot">קרן סל של סקטור קונה את כל החברות הגדולות בו, אז זו דרך לפזר בתוך הסקטור במקום לבחור מניה אחת. מסודר לפי כמה בתי השקעות ממליצים על הסקטור.</div>
+    <div class="idea-grid">${cards.join('')}</div>`;
+}
+const secOfStock = s => { const v = HIST && HIST.sec && HIST.sec[s]; return v && !v.etf && v.w ? Object.keys(v.w)[0] : null; };
+// how the average rating moved over the last 3 months (lower = more positive)
+function trendTxt(a){
+  if (!a || !a.tr || a.tr[0] == null) return '';
+  const old = a.tr[3] ?? a.tr[2] ?? a.tr[1]; if (old == null) return '';
+  const d = old - a.tr[0], m = a.tr[3] != null ? 3 : a.tr[2] != null ? 2 : 1;
+  if (Math.abs(d) < 0.08) return `<span class="nm">דירוג יציב ב-${m} החודשים האחרונים</span>`;
+  const txt = `${old.toFixed(1)} לפני ${m} חודשים, ${a.tr[0].toFixed(1)} היום`;
+  return d > 0 ? `<span class="up">הדירוג השתפר: ${txt}</span>` : `<span class="down">הדירוג הורע: ${txt}</span>`;
+}
+let ideasN = 8, ideaSec = null;
+// one sector opened in the table: its sector funds, the stocks analysts like most in it, and your holdings in it with their ratings
+function sectorDetail(k, open, secs){
+  const r = secs.rows[k], L = v => `<span dir="ltr">${v}</span>`, P = v => (v * 100).toFixed(v < 0.01 ? 1 : 0) + '%', P0 = v => (v > 0 ? '+' : '') + (v * 100).toFixed(0) + '%';
+  const tot = open.reduce((a, p) => a + Math.max(0, toBase(p.value, p.cur)), 0) || 1;
+  const etfs = (SECTOR_ETF[k] || []).map(s => { const q = Q[s]; return `<span class="chip"><b dir="ltr">${s}</b>${q ? ` ${L('$' + q.price.toFixed(2))}` : ''}${q && q.prev ? ` <span class="${cls(q.price / q.prev - 1)}">${L(pct(q.price / q.prev - 1))}</span>` : ''}</span>`; }).join(' ');
+  const sc = x => x.up * 100 + (2.5 - x.a.m) * 12 + Math.log2(x.a.n) * 2;
+  const picks = Object.entries((AN && AN.a) || {}).filter(([s, a]) => secOfStock(s) === k && a.m > 0 && a.m <= 2.3 && a.n >= 8 && a.tp > 0)
+    .map(([s, a]) => { const px = (Q[s] && Q[s].price) || a.px; return {s, a, px, up: a.tp / px - 1}; }).filter(x => x.px > 0 && x.up > 0.03)
+    .sort((x, y) => sc(y) - sc(x)).slice(0, 5);
+  const mine = open.map(p => { const y = ySym(p.sym), v = HIST && HIST.sec && HIST.sec[y]; return {p, y, f: v && v.w ? (v.w[k] || 0) : 0, etf: v && v.etf, a: AN && AN.a && AN.a[y], v: Math.max(0, toBase(p.value, p.cur))}; })
+    .filter(x => x.f >= 0.2 && x.v > 0).sort((a, b) => b.v * b.f - a.v * a.f);
+  const rate = (a, px) => { if (!a || !(a.m > 0)) return '<span class="nm">אין דירוג אנליסטים</span>';
+    const up = a.tp > 0 && px > 0 ? a.tp / px - 1 : null, weak = a.m >= 2.8 || (up != null && up < 0);
+    return `<span class="${weak ? 'down' : ''}"><b>${recHe(a)}</b> ${L('(' + a.m.toFixed(1) + ')')}</span> · ${a.n} אנליסטים${up != null ? ` · יעד ${L('$' + a.tp.toFixed(0))} <b class="${cls(up)}">${L(P0(up))}</b>` : ''}`; };
+  const pickRow = x => `<li><b dir="ltr">${esc(x.s)}</b> <span class="nm">${esc(x.a.nm || '')}</span> · ${rate(x.a, x.px)}${trendTxt(x.a) ? ` · ${trendTxt(x.a)}` : ''}</li>`;
+  const mineRow = x => { const px = x.p.price; return `<li><b dir="ltr">${esc(x.p.sym)}</b> <span class="nm">${P(x.v / tot)} מהתיק</span> · ${x.etf ? `<span class="nm">קרן, ${P(x.f)} ממנה בסקטור</span>` : rate(x.a, px) + (trendTxt(x.a) ? ' · ' + trendTxt(x.a) : '')}</li>`; };
+  return `<div class="secd">
+    <div class="secd-line">אצלך <b>${P(r.me)}</b> מול <b>${P(r.sp)}</b> ב-S&P 500.
+      ${r.over.length ? ` <b class="up">בעד הסקטור: ${esc(r.over.join(', '))}</b>.` : ''}${r.under.length ? ` <b class="down">נגד הסקטור: ${esc(r.under.join(', '))}</b>.` : ''}</div>
+    ${etfs ? `<div class="secd-h">קרנות סל של הסקטור</div><div class="chips">${etfs}</div>` : ''}
+    <div class="secd-h">המניות שהאנליסטים הכי אוהבים בסקטור</div>${picks.length ? `<ul>${picks.map(pickRow).join('')}</ul>` : `<div class="nm">${AN ? 'אין מניות שעומדות בתנאים.' : 'הדירוגים עוד נטענים.'}</div>`}
+    <div class="secd-h">האחזקות שלך בסקטור ומה האנליסטים אומרים עליהן</div>${mine.length ? `<ul>${mine.map(mineRow).join('')}</ul>` : '<div class="nm">אין לך אחזקות בסקטור הזה.</div>'}
+  </div>`;
+}
 function ideasPanel(open){
   if (!open.length || (!AN && !MV)) return '';
   const secs = marketSectors(open), ideas = marketIdeas(open, secs, ideasN);
@@ -2302,29 +2403,32 @@ function ideasPanel(open){
   const L = v => `<span dir="ltr">${v}</span>`;
   const rows = Object.values(secs.rows).filter(r => r.me > 0.002 || r.sp > 0.002 || r.over.length || r.under.length).sort((a, b) => b.sp - a.sp);
   const mark = r => r.gap > 0.03 ? `<span class="mk lack">פחות מהשוק</span>` : r.gap < -0.08 ? `<span class="mk much">הרבה מעל השוק</span>` : '';
-  const votes = r => (r.over.length ? `<span class="up" title="${esc(r.over.join(', '))}">▲${r.over.length}</span>` : '') + (r.under.length ? ` <span class="down" title="${esc(r.under.join(', '))}">▼${r.under.length}</span>` : '') || '<span class="nm">—</span>';
+  const votes = r => (r.over.length ? `<b class="up" title="${esc(r.over.join(', '))}">▲${r.over.length}</b>` : '') + (r.under.length ? ` <b class="down" title="${esc(r.under.join(', '))}">▼${r.under.length}</b>` : '') || '<span class="nm">—</span>';
   const secTable = secs.haveBench ? `<div class="tablewrap"><table class="mv-sec"><thead><tr><th>סקטור</th><th>אצלך</th><th>ב-S&P 500</th><th>בתי השקעות</th><th></th></tr></thead><tbody>
-    ${rows.map(r => `<tr><td>${esc(SECTOR_HE[r.k] || r.k)}</td><td>${P(r.me)}</td><td>${P(r.sp)}</td><td>${votes(r)}</td><td>${mark(r)}</td></tr>`).join('')}
-    </tbody></table></div><div class="nm mv-foot">▲ כמה בתי השקעות ממליצים על משקל יתר בסקטור, ▼ כמה על תת-משקל (העבר עכבר לשמות). "אצלך" כולל את הפיצול של הקרנות שבתיק.</div>` : '';
+    ${rows.map(r => `<tr class="secrow${ideaSec === r.k ? ' on' : ''}" data-idsec="${r.k}"><td><span class="tw">${ideaSec === r.k ? '▾' : '◂'}</span> ${r.tilt > 0 ? `<b>${esc(SECTOR_HE[r.k] || r.k)}</b>` : esc(SECTOR_HE[r.k] || r.k)}</td><td>${P(r.me)}</td><td>${P(r.sp)}</td><td>${votes(r)}</td><td>${mark(r)}</td></tr>${ideaSec === r.k ? `<tr class="secdrow"><td colspan="5">${sectorDetail(r.k, open, secs)}</td></tr>` : ''}`).join('')}
+    </tbody></table></div><div class="nm mv-foot"><b>לחץ על סקטור</b> לקרנות הסל שלו, למניות שהאנליסטים הכי אוהבים בו ולדירוג של האחזקות שלך בו. ▲ כמה בתי השקעות ממליצים על משקל יתר בסקטור, ▼ כמה על תת-משקל. סקטור מודגש: הנתונים נוטים לטובתו. "אצלך" כולל את הפיצול של הקרנות שבתיק.</div>` : '';
   const card = x => {
     const why = [];
     why.push(`${x.a.n} אנליסטים: <b>${recHe(x.a)}</b> ${L('(' + x.a.m.toFixed(1) + ')')}`);
     why.push(`יעד ממוצע ${L('$' + x.a.tp.toFixed(0))} · <b class="up">${L('+' + (x.up * 100).toFixed(0) + '%')}</b> מהמחיר`);
-    if (x.sr) why.push(`${esc(SECTOR_HE[x.sk] || '')}: אצלך ${P(x.sr.me)} מול ${P(x.sr.sp)} בשוק${x.sr.over.length ? ` · ${x.sr.over.length} בתי השקעות בעד` : ''}${x.sr.under.length ? ` · ${x.sr.under.length} נגד` : ''}`);
+    if (x.sr) why.push(`${esc(SECTOR_HE[x.sk] || '')}: אצלך ${P(x.sr.me)} מול ${P(x.sr.sp)} בשוק${x.sr.over.length ? ` · <b class="up">${x.sr.over.length} בתי השקעות בעד</b>` : ''}${x.sr.under.length ? ` · <b class="down">${x.sr.under.length} נגד</b>` : ''}`);
+    if (trendTxt(x.a)) why.push(trendTxt(x.a));
     if (x.bought.length) why.push(`קנו ברבעון האחרון: ${esc(x.bought.join(', '))}`);
     if (x.sold.length) why.push(`<span class="down">מכרו: ${esc(x.sold.join(', '))}</span>`);
     if (x.held) why.push(`כבר בתיק: ${P(x.held)}`);
     return `<div class="idea"><div class="idea-h"><b dir="ltr">${esc(x.sym)}</b><span class="nm">${esc(x.a.nm || '')}</span><span class="idea-px" dir="ltr">$${x.px.toFixed(2)}</span></div><ul>${why.map(w => `<li>${w}</li>`).join('')}</ul></div>`;
   };
-  const firms = (MV && MV.firms || []).map(f => `<div class="firm"><div class="firm-h"><b>${esc(f.firm)}</b>${f.target ? `<span class="nm">יעד S&P 500 לסוף 2027: <span dir="ltr">${f.target.toLocaleString('en-US')}</span></span>` : ''}<span class="nm">${esc(f.date.split('-').reverse().join('/'))}</span></div><div>${esc(f.view)}</div>${f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener" class="nm">מקור</a>` : ''}</div>`).join('');
+  const firms = (MV && MV.firms || []).map(f => `<div class="firm"><div class="firm-h"><b>${esc(f.firm)}</b>${f.target ? `<span class="nm">יעד S&P 500 לסוף 2027: <span dir="ltr">${f.target.toLocaleString('en-US')}</span></span>` : ''}<span class="nm">${esc(f.date.split('-').reverse().join('/'))}</span></div><div>${esc(f.view)}</div>${(f.over || []).length ? `<div><b class="up">בעד: ${f.over.map(k => esc(SECTOR_HE[k] || k)).join(', ')}</b></div>` : ''}${(f.under || []).length ? `<div><b class="down">נגד: ${f.under.map(k => esc(SECTOR_HE[k] || k)).join(', ')}</b></div>` : ''}${f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener" class="nm">מקור</a>` : ''}</div>`).join('');
   const invs = (MV && MV.investors || []).map(iv => `<div class="firm"><div class="firm-h"><b>${esc(iv.name)}</b><span class="nm">${esc(iv.period)}</span></div><div><span class="up">קנו/הגדילו:</span> <span dir="ltr">${esc((iv.buys || []).join(', ') || '—')}</span></div><div><span class="down">מכרו/הקטינו:</span> <span dir="ltr">${esc((iv.sells || []).join(', ') || '—')}</span></div>${iv.url ? `<a href="${esc(iv.url)}" target="_blank" rel="noopener" class="nm">מקור</a>` : ''}</div>`).join('');
   const ix = MV && MV.index;
   const anDate = AN && AN.updated ? dmy(AN.updated.slice(0, 10)) : null;
   return `<div class="panel ideas" id="ideas"><h2>רעיונות להשקעה לפי השוק</h2>
     <div class="nm mv-sub">${anDate ? `דירוגי אנליסטים: עודכן ${anDate} (מתעדכן כל יום)` : 'דירוגי אנליסטים: נטענים בהרצה הבאה של העדכון האוטומטי'}${MV ? ` · דעות בתי השקעות ומשקיעים: ${dmy(MV.updated)} (מתעדכן כל שבוע)` : ''}</div>
     ${ix ? `<div class="mv-ix">ממוצע יעדי הבנקים ל-S&P 500 בסוף 2027: <b dir="ltr">${ix.avgTarget.toLocaleString('en-US')}</b>, כ-${L('+' + ((ix.avgTarget / ix.close - 1) * 100).toFixed(0) + '%')} מ-${L(ix.close.toLocaleString('en-US'))} (${dmy(ix.closeDate)}).</div>` : ''}
-    ${secTable ? `<h3>הפיזור שלך מול השוק</h3>${secTable}` : ''}
-    <h3>מניות שכדאי לבדוק</h3>
+    ${secs.haveBench && MV ? firmsVsYou(open, secs) : ''}
+    ${MV ? etfIdeas(open, secs) : ''}
+    ${secTable ? `<h3>הפיזור שלך מול השוק, כל הסקטורים</h3>${secTable}` : ''}
+    <h3>מניות שהאנליסטים ממליצים עליהן</h3>
     ${ideas.length ? `<div class="nm mv-foot">מניות שרוב האנליסטים ממליצים לקנות, עם מחיר יעד גבוה מהמחיר היום, מדורגות גם לפי הסקטורים שחסרים בתיק שלך ושבתי ההשקעות ממליצים עליהם. עד 2 לכל סקטור.</div>
       <div class="idea-grid">${ideas.map(card).join('')}</div>
       ${ideasN < 16 ? `<button type="button" class="btn-link" data-ideas-more>עוד רעיונות</button>` : ''}` : `<div class="nm">${AN ? 'אין כרגע מניות שעומדות בתנאים.' : 'הנתונים של האנליסטים ייטענו אחרי ההרצה הבאה של העדכון האוטומטי (עד כמה שעות).'}</div>`}
@@ -2333,7 +2437,11 @@ function ideasPanel(open){
     <div class="mv-disc">זה ריכוז של מה שאנליסטים ובתי השקעות מפרסמים, מסונן לפי הפיזור של התיק שלך. זו לא המלצה אישית ולא ייעוץ השקעות: אנליסטים טועים לא מעט, ויעדי מחיר הם הערכה בלבד. לפני השקעה כדאי לבדוק בעצמך או עם יועץ מורשה.</div>
   </div>`;
 }
-app.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-ideas-more]')){ ideasN = 16; render(true); } });
+app.addEventListener('click', e => {
+  if (!e.target.closest) return;
+  if (e.target.closest('[data-ideas-more]')){ ideasN = 16; render(true); return; }
+  const r = e.target.closest('[data-idsec]'); if (r){ ideaSec = ideaSec === r.dataset.idsec ? null : r.dataset.idsec; render(true); }
+});
 
 // How each summary number is calculated: an (i) next to the label shows it on hover or tap.
 const INFO = {
