@@ -14,7 +14,7 @@ And "sec": the sector of each stock, or for a fund its split by sector (plus its
 And "spl": stock splits and reverse splits since START, {SYMBOL: [["YYYY-MM-DD", ratio], ...]}, ratio = new shares
 per old share (2 for a 2-for-1 split, 0.05 for a 1-for-20 reverse split). The site uses it to fix trades typed before one.
 """
-import json, sys, time
+import json, os, sys, time
 from datetime import datetime, timezone
 
 START = "2015-01-01"
@@ -169,6 +169,15 @@ def main(src, dst, universe=None):
             print(f"dividends {sym}: {e}", file=sys.stderr)
         time.sleep(0.3)
     out["sec"] = {}
+    # when Yahoo gives no sector (its info endpoint fails at times), keep the last known one:
+    # the previous history.json, else sectors.json in the repo (a saved copy for the held symbols)
+    known = {}
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "sectors.json"), encoding="utf-8") as f:
+            known = json.load(f)
+    except Exception:
+        pass
+    known.update(old.get("sec") or {})
     for sym in symbols:
         try:
             info = secinfo(sym)
@@ -176,6 +185,8 @@ def main(src, dst, universe=None):
                 out["sec"][sym] = info
         except Exception as e:
             print(f"sector {sym}: {e}", file=sys.stderr)
+        if sym not in out["sec"] and sym in known:
+            out["sec"][sym] = known[sym]
         time.sleep(0.3)
     # universe.txt: dividends daily, sectors only for symbols that don't have one yet (at most 150 a run)
     extra = []

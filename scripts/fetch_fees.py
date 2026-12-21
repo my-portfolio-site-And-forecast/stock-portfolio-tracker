@@ -8,7 +8,7 @@ so a run where everything is fresh does no network calls.
 
 Usage: fetch_fees.py symbols.txt fees.json [history.json]
 """
-import json, sys, time
+import json, os, sys, time
 from datetime import datetime, timezone, timedelta
 
 MAX_AGE_D = 6      # refresh entries older than this (the workflow runs often, so this means weekly)
@@ -49,12 +49,14 @@ def fetch(symbol):
 
 def main(src, dst, history=None):
     syms = sorted(s for s in read_symbols(src) if "." not in s and "=" not in s and "^" not in s)  # US symbols
-    sec = {}  # history.json "sec": sector info per symbol, funds marked with "etf"
-    try:
-        with open(history, encoding="utf-8") as fh:
-            sec = json.load(fh).get("sec") or {}
-    except Exception:
-        pass
+    sec = {}  # sector info per symbol, funds marked with "etf": sectors.json in the repo, then history.json
+    for path in (os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "sectors.json"), history):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                d = json.load(fh)
+                sec.update(d.get("sec", d) if path == history else d)
+        except Exception:
+            pass
     old = {}
     try:
         with open(dst, encoding="utf-8") as f:
@@ -73,12 +75,15 @@ def main(src, dst, history=None):
     done = 0
     for s in todo:
         try:
-            got = fetch(s) or {"er": None}  # no figure on Yahoo: remember the try, so it is retried next week, not every run
-            got["t"] = today
-            f[s] = got
-            done += got["er"] is not None
+            got = fetch(s)
         except Exception as e:
+            got = None
             print(f"fees {s}: {e}", file=sys.stderr)
+        if not got:  # no figure from Yahoo: keep the last one, and try again next week rather than every run
+            got = {k: v for k, v in f.get(s, {"er": None}).items() if k != "t"}
+        got["t"] = today
+        f[s] = got
+        done += got.get("er") is not None
         time.sleep(0.4)
     with open(dst, "w", encoding="utf-8") as fh:
         json.dump({"updated": now.isoformat(timespec="seconds"), "f": f}, fh, separators=(",", ":"))
