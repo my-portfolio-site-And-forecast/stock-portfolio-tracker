@@ -1924,12 +1924,22 @@ app.addEventListener('click', e => {
 const HIST_URL = `https://raw.githubusercontent.com/${REPO}/data/history.json`, LS_HIST = 'portfolio-tracker-history';
 let HIST = null, histRange = 'all', HCH = null;
 try { const h = JSON.parse(localStorage.getItem(LS_HIST) || 'null'); if (h && h.d) HIST = h; } catch(e){}
+// sectors.json (in the repo): last known sectors of the held symbols, filled in wherever history.json has none
+// (Yahoo's sector data fails at times, and a rebuild made then comes out without them)
+let SEC_SEED = null;
+function seedSectors(){
+  if (!HIST || !SEC_SEED) return false;
+  const sec = HIST.sec ||= {}; let n = 0;
+  for (const [k, v] of Object.entries(SEC_SEED)) if (!sec[k]){ sec[k] = v; n++; }
+  return n > 0;
+}
 async function loadHistory(){
+  if (!SEC_SEED) getJSON('sectors.json?t=' + Math.floor(Date.now() / 864e5)).then(j => { if (j){ SEC_SEED = j; if (seedSectors()) safeRender(); } }).catch(() => {});
   // a copy saved before the dividend/sector data existed is fetched again right away
   if (HIST && HIST._got && HIST.div && HIST.sec && HIST.hi3 && HIST.ye && HIST.spl && Date.now() - HIST._got < 6 * 3600e3) return;
   try {
     const h = await getJSON(HIST_URL + '?t=' + Math.floor(Date.now() / 3600e3));
-    if (h && h.d && h.s){ h._got = Date.now(); HIST = h; try { localStorage.setItem(LS_HIST, JSON.stringify(h)); } catch(e){} safeRender(); }
+    if (h && h.d && h.s){ h._got = Date.now(); HIST = h; try { localStorage.setItem(LS_HIST, JSON.stringify(h)); } catch(e){} seedSectors(); safeRender(); }
   } catch(e){}
 }
 // Rebuild the dollar portfolio week by week from the transactions. The S&P 500 line puts the same money
