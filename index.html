@@ -936,21 +936,32 @@ async function loadFees(){
   const j = await getJSON(FEES_URL + '?t=' + Math.floor(Date.now() / 3600e3)).catch(() => null);
   if (j && j.f){ FEES = j; feesGot = Date.now(); try { localStorage.setItem(LS_FEES, JSON.stringify({f: FEES, got: feesGot})); } catch(e){} safeRender(); }
 }
-// {r: total annual %, src: 'mine' | 'list' | 'yahoo' | 'stock', m, t, d} or null when unknown
+// Expense ratios (% a year) of the US funds held, read from stockanalysis.com on 21.12.2026. Used when fees.json has no
+// figure for a fund (Yahoo's fund data fails at times); a figure from fees.json is newer and wins.
+const US_FEES_DATE = '21.12.2026';
+const US_FEES = {
+  DGRO: 0.08, EFAS: 0.55, IAI: 0.37, IDV: 0.50, IDVO: 0.65, IEMG: 0.09, JEPI: 0.35, JEPQ: 0.35, KBWB: 0.35, PAVE: 0.47,
+  PEY: 0.68, PFF: 0.45, QQQ: 0.18, SCHD: 0.06, SOXX: 0.33, SPHD: 0.30, SPY: 0.0945, TQQQ: 0.78, VDE: 0.09, VTV: 0.03,
+  VYMI: 0.07, XLB: 0.08, XLI: 0.08, XLRE: 0.08, XLU: 0.08, XLV: 0.08, CONY: 1.04, HDV: 0.08, LIT: 0.75, NVDY: 1.09,
+  PXE: 0.63, ROBO: 0.95, VHT: 0.09, VT: 0.06, VUG: 0.03, YMAX: 1.33, IHI: 0.37, IBIT: 0.25,
+};
+// {r: total annual %, src: 'mine' | 'list' | 'yahoo' | 'us' | 'stock', m, t, d} or null when unknown
 function fundFee(sym){
   const st = S.stocks[sym] || {};
   if (st.mf != null && st.mf !== '' && !isNaN(st.mf)) return {r: +st.mf, src: 'mine'};
   if (st.cur === 'ILS'){ const f = FUND_FEES[sym]; return f ? {r: f[0] + f[1], m: f[0], t: f[1], src: f[0] + f[1] ? 'list' : 'stock'} : null; }
   const y = ySym(sym), e = FEES && FEES.f && FEES.f[y];
   if (e && e.er != null) return {r: +e.er, src: e.stk ? 'stock' : 'yahoo', d: e.t};
+  if (US_FEES[y] != null) return {r: US_FEES[y], src: 'us'};
   const sc = HIST && HIST.sec && HIST.sec[y];
-  return sc && !sc.etf ? {r: 0, src: 'stock'} : null;
+  if (sc) return sc.etf ? null : {r: 0, src: 'stock'};
+  return AN && AN.a && AN.a[y] ? {r: 0, src: 'stock'} : null; // analyst ratings exist only for stocks
 }
 const feeTd = p => {
   const f = p.qty > 0 ? fundFee(p.sym) : null;
   if (!f) return `<td class="num">${p.qty > 0 ? `<span class="nm" title="${p.cur === 'ILS' ? `אין עדיין נתון. אפשר להקליד דמי ניהול בטופס 'ערוך'` : 'אין עדיין נתון. הוא יגיע בעדכון השבועי האוטומטי'}">לא ידוע</span>` : '—'}</td>`;
   const yr = p.value * f.r / 100;
-  const tip = f.src === 'mine' ? 'הזנת בעצמך' : f.src === 'stock' ? 'מניה רגילה, אין דמי ניהול' : f.src === 'yahoo' ? `דמי ניהול שנתיים (expense ratio) לפי Yahoo Finance, עודכן ${dmy(f.d)}` : `דמי ניהול ${f.m.toFixed(2)}% + דמי נאמנות ${f.t.toFixed(2)}% (נבדק ${FUND_FEES_DATE})`;
+  const tip = f.src === 'mine' ? 'הזנת בעצמך' : f.src === 'stock' ? 'מניה רגילה, אין דמי ניהול' : f.src === 'yahoo' ? `דמי ניהול שנתיים (expense ratio) לפי Yahoo Finance, עודכן ${dmy(f.d)}` : f.src === 'us' ? `דמי ניהול שנתיים (expense ratio) לפי stockanalysis.com, נבדק ${US_FEES_DATE}` : `דמי ניהול ${f.m.toFixed(2)}% + דמי נאמנות ${f.t.toFixed(2)}% (נבדק ${FUND_FEES_DATE})`;
   if (f.src === 'stock') return `<td class="num"><span class="nm" title="${esc(tip)}">מניה</span><div class="nm">אין דמי ניהול</div></td>`;
   return `<td class="num"><span title="${esc(tip)}">${f.r.toFixed(2)}%</span><div class="nm">${!f.r ? 'אין דמי ניהול' : yr >= 1 ? `≈${fmt(yr, p.cur)} בשנה` : `פחות מ-${CUR[p.cur]}1 בשנה`}</div></td>`;
 };
