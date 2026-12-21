@@ -348,6 +348,11 @@ td .nm{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
 .bmgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px 14px;margin:10px 0 14px}
 .bmgrid label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:3px}
 .bmgrid select{width:100%}
+.bmgrid input{width:100%}
+.hconf{display:grid;gap:8px;margin:8px 0 12px}
+.hcrow{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:10px;cursor:pointer;line-height:1.5}
+.hcrow input{margin-top:4px;flex:none}
+.histplan ul{margin:6px 0 4px;padding-inline-start:20px;line-height:1.7}
 .bankres ul{margin:6px 0 0;padding-inline-start:18px;color:var(--muted);font-size:13px}
 .pcol{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin-inline-end:6px;padding:0;border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--muted);cursor:pointer;vertical-align:-4px;transition:transform .15s}
 .pcol:hover{color:var(--ink);border-color:var(--muted)}
@@ -2897,7 +2902,7 @@ function render(keepForm){
     </header>
     <nav class="vtabs" role="tablist" aria-label="תצוגה">${[['stocks', 'תיק מניות'], ['nw', 'כל הכספים'], ['fc', 'תחזיות']].map(([k, t]) => `<button type="button" role="tab" class="vtab${VIEW === k ? ' on' : ''}" aria-selected="${VIEW === k}" data-view="${k}">${t}</button>`).join('')}</nav>
     ${VIEW === 'nw' ? wealthPage() : VIEW === 'fc' ? fcShell() : `
-    ${bankMap ? bankMapPanel() : bankResult ? `<div class="panel welcome bankres"><div class="toolbar"><h2>ייבוא מקובץ הבנק</h2><button type="button" class="btn ghost" id="bankClose">סגור</button></div>${bankResultHtml(bankResult)}</div>` : S.tx.length ? '' : welcomePanel()}
+    ${histPlan ? histPlanPanel() : histDone ? histDonePanel() : bankMap ? bankMapPanel() : bankResult ? `<div class="panel welcome bankres"><div class="toolbar"><h2>ייבוא מקובץ הבנק</h2><button type="button" class="btn ghost" id="bankClose">סגור</button></div>${bankResultHtml(bankResult)}</div>` : S.tx.length ? '' : welcomePanel()}
 
     ${backupBanner()}
     <div class="cards">
@@ -2987,6 +2992,12 @@ function render(keepForm){
           <p class="hint">קובץ אחזקות מהבנק או מהברוקר (אקסל או CSV). "התיק שלי" של דיסקונט מזוהה אוטומטית, ובקובץ אחר בוחרים את העמודות. ייבוא חוזר מעדכן כמויות ומחירים ומוסיף ניירות חדשים, בלי למחוק מה שהזנת ידנית (תאריכים, מכירות, דיבידנדים). הקובץ נקרא רק בדפדפן הזה ולא נשלח לשום מקום.</p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${bankBtn('bankFile2')}<button type="button" class="btn ghost" id="bankTpl2">הורד תבנית</button></div>
           <div class="bankres" id="bankres2"></div>
+        </details>
+        <details style="margin-top:16px">
+          <summary>ייבוא פירוט פעולות מהבנק (היסטוריה)</summary>
+          <p class="hint">קובץ "הוראות וביצועים" / "ביצועים היסטוריים" מהבנק: כל הקניות, המכירות והדיבידנדים של השנים האחרונות. הקובץ מכסה רק כמה שנים, ולכן הוא לא מחליף כלום: פעולות שכבר רשומות כאן נשארות כמו שהן, ורק מה שחסר יתווסף. לפני ההוספה תראה בדיוק מה ייכנס, ואפשר לבטל אחר כך. הקובץ נקרא רק בדפדפן הזה.</p>
+          <label class="btn bankbtn">טען קובץ פעולות (Excel)<input type="file" id="histFile" accept=".xlsx,.xls,.csv" hidden></label>
+          <div class="bankres" id="histres"></div>
         </details>
         <details style="margin-top:16px">
           <summary>גיבוי ושחזור</summary>
@@ -3483,7 +3494,7 @@ function finishImport(items){
 }
 async function onBankFile(input){
   const f = input.files && input.files[0]; if (!f) return;
-  const out = app.querySelector('#' + (input.id === 'bankFile2' ? 'bankres2' : 'bankres'));
+  const out = app.querySelector('#' + ({bankFile2: 'bankres2', histFile: 'histres'}[input.id] || 'bankres'));
   const say = h => { if (out) out.innerHTML = h; };
   say('קורא את הקובץ…');
   try {
@@ -3495,6 +3506,11 @@ async function onBankFile(input){
       wb = X.read(txt.replace(/^\ufeff/, ''), {type: 'string'});
     } else wb = X.read(buf, {type: 'array'});
     let items = null, firstRows = null;
+    for (const n of wb.SheetNames){   // a transaction history ("ביצועים היסטוריים") goes to its own add-only merge
+      const P = parseHistRows(X.utils.sheet_to_json(wb.Sheets[n], {header: 1, raw: true, defval: null}));
+      if (P){ say(''); input.value = ''; startHist(P, f.name); return; }
+    }
+    if (input.id === 'histFile'){ say('<span style="color:var(--warn)">זה לא נראה כמו קובץ פירוט פעולות. צריך קובץ עם העמודות "סוג פעולה", "תאריך ביצוע" ו"מספר נייר".</span>'); input.value = ''; return; }
     for (const n of wb.SheetNames){
       const rows = X.utils.sheet_to_json(wb.Sheets[n], {header: 1, raw: true, defval: null});
       if (!firstRows && rows.length) firstRows = rows;
@@ -3511,7 +3527,271 @@ async function onBankFile(input){
   } catch(e){ say('<span style="color:var(--warn)">לא הצלחתי לקרוא את הקובץ. ודא שזה קובץ אקסל ושיש חיבור לאינטרנט.</span>'); }
   input.value = '';
 }
-app.addEventListener('change', e => { if (e.target.id === 'bankFile' || e.target.id === 'bankFile2') onBankFile(e.target); });
+app.addEventListener('change', e => { if (['bankFile', 'bankFile2', 'histFile'].includes(e.target.id)) onBankFile(e.target); });
+// ---- bank transaction history ("ביצועים היסטוריים": every buy, sell, dividend and corporate action of the last years) ----
+// The file covers only a window (about 3 years), so it never replaces anything: trades and dividends already in the site are
+// recognised and kept as they are, only what is missing is added, and whatever lies outside the file's dates is not touched.
+let histPlan = null, histDone = null;
+const HN = v => String(v ?? '').replace(/["'״׳]/g, '').replace(/\s+/g, ' ').trim();
+function histHeader(rows){
+  return rows.slice(0, 40).findIndex(r => r.some(c => HN(c) === 'סוג פעולה') && r.some(c => /^תאריך( ביצוע)?$/.test(HN(c))) && r.some(c => /^(מספר נייר|סימבול|מספר נייר\/סימבול)$/.test(HN(c))));
+}
+const histDate = v => {
+  if (typeof v === 'number' && v > 20000) return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10);   // Excel day number
+  if (v instanceof Date) return new Date(v - v.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const m = String(v ?? '').trim().match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/);
+  if (m) return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  const iso = String(v ?? '').trim().match(/^\d{4}-\d{2}-\d{2}/); return iso ? iso[0] : null;
+};
+const histDays = (a, b) => Math.abs((Date.parse(a) - Date.parse(b)) / 864e5);
+function parseHistRows(rows){
+  const hi = histHeader(rows); if (hi < 0) return null;
+  const H = rows[hi].map(HN), col = (...n) => H.findIndex(h => n.includes(h));
+  const c = {name: col('שם נייר'), sym: col('מספר נייר/סימבול', 'מספר נייר', 'סימבול'), act: col('סוג פעולה'), qty: col('כמות מבוצעת', 'כמות'),
+    price: col('שער ביצוע', 'שער'), val: col('שווי'), date: col('תאריך ביצוע', 'תאריך'), ils: col('שווי נטו בשח', 'שווי נטו'), vdate: col('תאריך ערך')};
+  if (c.sym < 0 || c.act < 0 || c.date < 0 || c.qty < 0) return null;
+  const num = v => { const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/[,\s₪$%]/g, '')); return isFinite(n) ? n : 0; };
+  const out = [], skipped = {}; let from = null, to = null;
+  for (const r of rows.slice(hi + 1)){
+    const code = String(r[c.sym] ?? '').trim(), act = HN(r[c.act]), date = histDate(r[c.date]);
+    if (!code || !act || !date) continue;
+    if (!from || date < from) from = date; if (!to || date > to) to = date;
+    const qty = num(r[c.qty]), price = num(r[c.price]), val = c.val >= 0 ? num(r[c.val]) : 0, ils = c.ils >= 0 ? num(r[c.ils]) : val;
+    const name = c.name >= 0 ? String(r[c.name] ?? '').trim() : '';
+    // a Tel Aviv number traded in shekels (price in agorot), or a foreign security (price in its own currency)
+    const foreign = !!val && Math.abs(val - ils) > Math.abs(val) * 0.05, heb = /[\u0590-\u05FF]/.test(name);
+    const ta = /^\d+$/.test(code) && (!foreign || heb), usdFund = ta && foreign;   // a Tel Aviv fund quoted in dollars: use the shekel amounts
+    const cur = ta ? 'ILS' : 'USD', unit = ta ? price / 100 : price;
+    const base = {code, name, cur, date, vdate: histDate(r[c.vdate]) || date, row: out.length};
+    const cancel = /^(ביטול|בטול)/.test(act);
+    let kind = null;
+    if (/קני/.test(act)) kind = 'buy';
+    else if (/מכיר/.test(act)) kind = 'sell';
+    else if (/די(ב|ו)ידנד/.test(act)) kind = (!cancel && qty > 0 && !val) ? 'free' : 'div';   // shares handed out (a spin-off) come as a "dividend" with a quantity
+    else if (/הגדלת הון|הקטנת הון|פיצול|איחוד/.test(act)) kind = 'cap';
+    if (!kind){ skipped[act] = (skipped[act] || 0) + 1; continue; }
+    if (kind === 'buy' || kind === 'sell'){
+      if (usdFund){ const q = Math.abs(qty); out.push({...base, kind, cancel, qty: q, price: q ? Math.abs(ils) / q : 0, fee: 0}); continue; }
+      const q = Math.abs(qty), gross = q * unit, fee = Math.max(0, +(kind === 'buy' ? Math.abs(val) - gross : gross - Math.abs(val)).toFixed(4));
+      out.push({...base, kind, cancel, qty: q, price: unit, fee: Math.abs(val) ? fee : 0});
+    } else if (kind === 'div') out.push({...base, kind, cancel, amount: usdFund ? ils : val});
+    else out.push({...base, kind, qty, price: unit});
+  }
+  // a cancelled order: drop it together with the line that cancels it
+  for (const x of out.filter(x => x.cancel)){
+    if (x.kind === 'div'){
+      const o = out.find(y => !y.cancel && !y.gone && y.kind === 'div' && y.code === x.code && Math.abs(y.amount + x.amount) < 0.011);
+      if (o){ o.gone = x.gone = true; } else { x.cancel = false; }   // no matching payment: keep it as a negative dividend
+      continue;
+    }
+    const o = out.filter(y => !y.cancel && !y.gone && y.kind === x.kind && y.code === x.code && Math.abs(y.qty - x.qty) < 1e-6 && Math.abs(y.price - x.price) < 1e-6 && y.date <= x.date)
+      .sort((a, b) => (a.vdate === x.vdate ? 0 : 1) - (b.vdate === x.vdate ? 0 : 1) || b.date.localeCompare(a.date))[0];
+    if (o) o.gone = true;
+    x.gone = true;
+  }
+  const items = out.filter(x => !x.gone);
+  return items.length ? {items, skipped, from, to, cancelled: out.filter(x => x.gone).length} : null;
+}
+// a foreign security that the bank lists by number (e.g. 833509): find its symbol among the user's stocks by name
+function histGuessSym(it, items){
+  if (S.histMap && S.histMap[it.code]) return S.histMap[it.code];
+  // the same trade (type, quantity, within a week) already recorded under a symbol
+  for (const x of (items || []).filter(y => y.code === it.code && (y.kind === 'buy' || y.kind === 'sell'))){
+    const t = S.tx.find(t => t.type === x.kind && (S.stocks[t.sym] || {}).cur !== 'ILS' && histDays(t.date, x.date) <= 7 && Math.abs((t.spl0 ? t.spl0.qty : t.qty) - x.qty) < 1e-6);
+    if (t) return t.sym;
+  }
+  const words = s => HN(s).toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').split(' ').filter(w => w.length > 2 && !['THE', 'INC', 'CORP', 'LTD', 'CO', 'PLC', 'ETF', 'FUND'].includes(w));
+  const w = words(it.name); if (!w.length) return '';
+  let best = '', bs = 0;
+  for (const [sym, st] of Object.entries(S.stocks)){
+    if (st.cur === 'ILS') continue;
+    const nm = new Set(words(st.name || (Q[ySym(sym)] || {}).name || '')), k = w.filter(x => nm.has(x)).length;
+    if (k > bs && k >= Math.min(2, w.length)){ bs = k; best = sym; }
+  }
+  return best;
+}
+// splits after a trade's date (the site keeps trades in today's share terms, like Yahoo's adjusted history)
+function histSplitF(sym, date){
+  if (!HIST || !HIST.spl) return {f: 1, evs: []};
+  const ign = S.splitIgnore || {}, evs = (HIST.spl[sym] || []).filter(e => e[0] > date && e[1] > 0 && !ign[sym + ':' + e[0]]);
+  return {f: evs.reduce((a, e) => a * e[1], 1), evs};
+}
+function planHist(P, symFor, replace){
+  const symOf = it => it.cur === 'ILS' ? it.code : /^\d+$/.test(it.code) ? (symFor[it.code] || '') : it.code.toUpperCase();
+  const plan = {from: P.from, to: P.to, add: [], same: 0, divAdd: [], divSame: 0, divOld: 0, hold: [], capAuto: 0, capManual: [], unknown: {}, extra: [], conflict: [], newStocks: {}, skipped: P.skipped, cancelled: P.cancelled};
+  const used = new Set(), money = t => t.qty * t.price;
+  const trades = [], divs = [];
+  for (const it of P.items){
+    const sym = symOf(it);
+    if (!sym){ (plan.unknown[it.code] ||= {code: it.code, name: it.name, n: 0}).n++; continue; }
+    const x = {...it, sym};
+    if (it.kind === 'div') divs.push(x); else trades.push(x);
+  }
+  // 1) trades: the same symbol and type within a week and the same money (a split changes shares, never the money), or the same quantity
+  const near = (t, x) => t.sym === x.sym && t.type === x.type && histDays(t.date, x.date) <= 7;
+  const sameMoney = (a, b) => Math.abs(a - b) <= Math.max(1, Math.max(Math.abs(a), Math.abs(b)) * 0.03);
+  const pend = [];
+  for (const x of trades){
+    if (x.kind === 'cap'){
+      const sp = x.cur === 'USD' && HIST && HIST.spl ? (HIST.spl[x.sym] || []).find(e => histDays(e[0], x.date) <= 20) : null;
+      if (sp){ plan.capAuto++; continue; }                   // a known split: the site already converts the trades around it
+      if (x.qty > 0) x.type = 'buy', x.price = 0, x.fee = 0, x.note = 'ייבוא פעולות מהבנק: הגדלת הון (מניות ללא עלות)';
+      else { plan.capManual.push(x); continue; }
+    } else if (x.kind === 'free'){ x.type = 'buy'; x.price = 0; x.fee = 0; x.note = 'ייבוא פעולות מהבנק: קבלת מניות (פיצול חברה)'; }
+    else { x.type = x.kind; x.note = 'ייבוא פעולות מהבנק'; }
+    const cand = S.tx.filter(t => !used.has(t.id) && near(t, x) && (Math.abs(t.qty - x.qty) < 1e-6 || (x.price > 0 && sameMoney(money(t), money(x))) || (t.spl0 && Math.abs(t.spl0.qty - x.qty) < 1e-6)))
+      .sort((a, b) => histDays(a.date, x.date) - histDays(b.date, x.date));
+    if (cand.length){ used.add(cand[0].id); plan.same++; } else pend.push(x);
+  }
+  // 2) the same order split differently: several executions on one side, one line on the other (same symbol, type and week, same total money)
+  const grp = (arr, key) => { const g = {}; for (const a of arr) (g[key(a)] ||= []).push(a); return Object.values(g); };
+  const exist = S.tx.filter(t => t.type !== 'dividend' && !used.has(t.id) && t.date >= P.from && t.date <= P.to);
+  for (const g of grp(pend, x => x.sym + '|' + x.type + '|' + x.date)){
+    const m = g.reduce((a, x) => a + money(x), 0), q = g.reduce((a, x) => a + x.qty, 0);
+    const pool = exist.filter(t => !used.has(t.id) && near(t, g[0]));
+    for (const eg of grp(pool, t => t.date)){
+      const em = eg.reduce((a, t) => a + money(t), 0), eq = eg.reduce((a, t) => a + (t.spl0 ? t.spl0.qty : t.qty), 0);
+      if ((m > 0 && sameMoney(em, m)) || Math.abs(eq - q) < 1e-6){ eg.forEach(t => used.add(t.id)); g.forEach(x => x.matched = true); plan.same += g.length; break; }
+    }
+  }
+  let id = Date.now(); const conv = [];
+  for (const x of pend.filter(x => !x.matched)){
+    const sp = x.cur === 'USD' ? histSplitF(x.sym, x.date) : {f: 1, evs: []};
+    const t = {id: id++, type: x.type, sym: x.sym, date: x.date, qty: x.qty, price: +x.price.toFixed(6), fee: x.fee || 0, note: x.note, src: 'bankhist'};
+    if (sp.f !== 1 && Math.abs(Math.log(sp.f)) > 0.01){
+      t.spl0 = {qty: t.qty, price: t.price}; t.qty = +(t.qty * sp.f).toFixed(6); t.price = +(t.price / sp.f).toFixed(6);
+      t.note += ' (עודכן ל' + sp.evs.map(e => splitWord(e[1]) + ' מ-' + dmy(e[0])).join(', ') + ')';
+    }
+    t._name = x.name; t._cur = x.cur; conv.push(t);
+  }
+  // 3) a symbol where the site has its own entries in these dates that the file doesn't match (often one line summing several
+  //    trades, typed by hand): keep the user's entries, unless they choose to replace them with the bank's detail
+  const net = a => +a.reduce((q, t) => q + (t.type === 'sell' ? -t.qty : t.qty), 0).toFixed(4);
+  const rep = plan.replace = replace || new Set(), remove = new Set();
+  for (const sym of new Set(conv.map(t => t.sym))){
+    const F = conv.filter(t => t.sym === sym), E = exist.filter(t => t.sym === sym && !used.has(t.id));
+    if (!E.length){ plan.add.push(...F); continue; }
+    plan.conflict.push({sym, name: (S.stocks[sym] || {}).name || F[0]._name, eNet: net(E), fNet: net(F), E, F});
+    if (rep.has(sym)){ E.forEach(t => remove.add(t.id)); plan.add.push(...F); }
+  }
+  plan.remove = [...remove];
+  // 4) a sale of more shares than the site knows about: the purchase was before the file's years. Hold that symbol back.
+  const bySym = {};
+  for (const t of [...S.tx.filter(t => !remove.has(t.id)), ...plan.add]) if (t.type !== 'dividend') (bySym[t.sym] ||= []).push(t);
+  const bad = new Set();
+  for (const sym of new Set(plan.add.map(t => t.sym))){
+    let q = 0;
+    for (const t of bySym[sym].sort((a, b) => a.date.localeCompare(b.date) || (a.type === 'buy' ? -1 : 1))){ q += t.type === 'sell' ? -t.qty : t.qty; if (q < -0.01 * Math.max(1, t.qty)){ bad.add(sym); break; } }
+  }
+  if (bad.size){
+    for (const sym of bad) plan.hold.push({sym, name: (S.stocks[sym] || {}).name || (plan.add.find(t => t.sym === sym) || {})._name || '', n: plan.add.filter(t => t.sym === sym).length});
+    plan.add = plan.add.filter(t => !bad.has(t.sym));
+    plan.remove = plan.remove.filter(i => !bad.has((S.tx.find(t => t.id === i) || {}).sym));
+    plan.conflict = plan.conflict.filter(c => !bad.has(c.sym) || !rep.has(c.sym));
+  }
+  for (const t of plan.add){ if (!S.stocks[t.sym] && !plan.newStocks[t.sym]) plan.newStocks[t.sym] = {name: t._name, cur: t._cur}; }
+  // 5) dividends: skip those already recorded, and those already inside a total the user typed (on or before that total's date)
+  const dUsed = new Set();
+  for (const x of divs){
+    if (bad.has(x.sym)) continue;
+    const st = S.stocks[x.sym] || {};
+    const hit = S.tx.find(t => t.type === 'dividend' && !dUsed.has(t.id) && t.sym === x.sym && histDays(t.date, x.date) <= 3 && Math.abs(t.amount - x.amount) <= Math.max(0.02, Math.abs(x.amount) * 0.01));
+    if (hit){ dUsed.add(hit.id); plan.divSame++; continue; }
+    if (st.divTotal != null && st.divDate && x.date <= st.divDate){ plan.divOld++; continue; }
+    const lastSaleDiv = S.tx.filter(t => t.type === 'sell' && t.sym === x.sym && t.div).reduce((a, t) => t.date > a ? t.date : a, '');
+    if (lastSaleDiv && histDays(x.date, lastSaleDiv) <= 45 || lastSaleDiv && x.date <= lastSaleDiv){ plan.divOld++; continue; }
+    if (!S.stocks[x.sym] && !plan.newStocks[x.sym] && !plan.add.some(t => t.sym === x.sym)){ plan.divOld++; continue; }   // a dividend of a stock with no trades here
+    plan.divAdd.push({id: id++, type: 'dividend', sym: x.sym, date: x.date, amount: +x.amount.toFixed(2), note: 'ייבוא פעולות מהבנק', src: 'bankhist'});
+  }
+  // 6) what the site has in those dates and the file doesn't (shown, never deleted)
+  const cs = new Set(plan.conflict.map(c => c.sym));
+  plan.extra = S.tx.filter(t => t.type !== 'dividend' && !used.has(t.id) && t.date >= P.from && t.date <= P.to && !bad.has(t.sym) && !cs.has(t.sym))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return plan;
+}
+function applyHist(plan){
+  const before = JSON.parse(JSON.stringify(S));
+  try { localStorage.setItem(LS_PREV, JSON.stringify(S)); } catch(e){}
+  for (const [sym, s] of Object.entries(plan.newStocks)){
+    const last = plan.add.filter(t => t.sym === sym && t.price > 0).sort((a, b) => b.date.localeCompare(a.date))[0];
+    S.stocks[sym] = s.cur === 'ILS' ? {name: s.name, cur: 'ILS', price: last ? last.price : null, priceDate: last ? last.date : today(), manual: true, bankHist: today()}
+                                    : {name: s.name, cur: 'USD', price: last ? last.price : null, priceDate: last ? last.date : today(), bankHist: today()};
+  }
+  const rm = new Set(plan.remove || []);
+  if (rm.size) S.tx = S.tx.filter(t => !rm.has(t.id));
+  S.tx.push(...plan.add.map(({_name, _cur, ...t}) => t), ...plan.divAdd);
+  // a total the user typed wins over single dividends, so dividends newer than that total are added to it
+  for (const d of plan.divAdd){ const st = S.stocks[d.sym]; if (st && st.divTotal != null) st.divTotal = +(st.divTotal + d.amount).toFixed(2); }
+  histDone = {before, rm: rm.size, n: plan.add.length, d: plan.divAdd.length, same: plan.same, divSame: plan.divSame + plan.divOld, from: plan.from, to: plan.to, hold: plan.hold, capManual: plan.capManual, newN: Object.keys(plan.newStocks).length};
+  histPlan = null;
+}
+function histPlanPanel(){
+  const p = histPlan.plan, typ = {buy: 'קנייה', sell: 'מכירה', dividend: 'דיבידנד'};
+  const cur = sym => (S.stocks[sym] || p.newStocks[sym] || {}).cur || 'USD';
+  const row = t => `<tr><td>${dmy(t.date)}</td><td>${typ[t.type]}</td><td><b>${esc(t.sym)}</b> <span class="nm">${esc((S.stocks[t.sym] || p.newStocks[t.sym] || {}).name || '')}</span></td>
+    <td class="num">${t.type === 'dividend' ? '' : t.qty.toLocaleString('en-US')}</td><td class="num">${t.type === 'dividend' ? fmt(t.amount, cur(t.sym)) : t.price ? (cur(t.sym) === 'ILS' ? ag(t.price) : fmt(t.price, 'USD')) : 'ללא עלות'}</td></tr>`;
+  const all = [...p.add, ...p.divAdd].sort((a, b) => a.date.localeCompare(b.date));
+  const unk = Object.values(p.unknown);
+  const lst = a => a.slice(0, 15).map(esc).join(', ') + (a.length > 15 ? ` ועוד ${a.length - 15}` : '');
+  const skippedTxt = Object.entries(p.skipped).map(([k, n]) => `${k} (${n})`).join(', ');
+  return `<div class="panel welcome histplan"><div class="toolbar"><h2>פירוט פעולות מהבנק</h2><button type="button" class="btn ghost" id="hpCancel">ביטול</button></div>
+    <p>הקובץ ${esc(histPlan.fname)} מכסה את התאריכים ${dmy(p.from)} עד ${dmy(p.to)}. השוויתי אותו למה שכבר רשום כאן. <b>שום דבר לא יימחק ולא ישתנה:</b> פעולות שכבר קיימות נשארות כמו שהן, ורק מה שחסר יתווסף. מה שלפני ${dmy(p.from)} לא נוגעים בו.</p>
+    <ul>
+      <li>${p.same ? `${p.same} קניות ומכירות כבר רשומות אצלך` : 'אף קנייה או מכירה מהקובץ לא רשומה עדיין'}${p.divSame + p.divOld ? `, ו-${p.divSame + p.divOld} דיבידנדים כבר כלולים (ברשומות או בסכום שהזנת)` : ''}.</li>
+      <li><b>יתווספו ${p.add.length} קניות ומכירות ו-${p.divAdd.length} דיבידנדים</b>${Object.keys(p.newStocks).length ? `, כולל ${Object.keys(p.newStocks).length === 1 ? 'נייר חדש אחד' : Object.keys(p.newStocks).length + ' ניירות חדשים'}` : ''}.</li>
+      ${p.capAuto ? `<li>${p.capAuto} ספליטים ואיחודי מניות כבר מטופלים אוטומטית באתר, ולכן לא נוספו כפעולות.</li>` : ''}
+      ${p.cancelled ? `<li>${p.cancelled} שורות של פקודות שבוטלו (הפקודה והביטול שלה) לא נכללו.</li>` : ''}
+      ${p.hold.length ? `<li style="color:var(--warn)">לא הוספתי פעולות ב-${lst(p.hold.map(h => h.sym))}: לפי הקובץ נמכרו שם יותר מניות ממה שרשום אצלך, כנראה כי הקנייה הייתה לפני ${dmy(p.from)}. הוסף את הקנייה בטופס "פעולה חדשה" וטען את הקובץ שוב.</li>` : ''}
+      ${p.capManual.length ? `<li style="color:var(--warn)">אירועי הון שצריך לבדוק ידנית: ${p.capManual.map(x => esc(x.sym) + ' ' + dmy(x.date) + ' (' + x.qty + ')').join(', ')}.</li>` : ''}
+      ${p.extra.length ? `<li>${p.extra.length} פעולות רשומות אצלך בתאריכים האלה ולא מופיעות בקובץ (${lst(p.extra.map(t => t.sym + ' ' + dmy(t.date)))}). הן נשארות. אם אחת מהן כפולה, אפשר למחוק אותה בהיסטוריית הפעולות.</li>` : ''}
+      ${skippedTxt ? `<li class="nm">שורות שלא קשורות לניירות לא נכללו: ${esc(skippedTxt)}.</li>` : ''}
+    </ul>
+    ${p.conflict.length ? `<div class="subhead">ניירות שרשומים אצלך אחרת בתאריכים האלה</div>
+      <p class="hint">כאן הרישום שלך לא זהה לקובץ, בדרך כלל כי הזנת שורה אחת שמסכמת כמה פעולות. <b>השארתי את הרישום שלך.</b> אם תרצה, סמן נייר כדי להחליף את השורות שלך בתאריכים האלה בפירוט המלא מהבנק (תאריכים ומחירים אמיתיים).</p>
+      <div class="hconf">${p.conflict.map(c => { const same = Math.abs(c.eNet - c.fNet) < 0.01, q = v => v.toLocaleString('en-US');
+        return `<label class="hcrow"><input type="checkbox" data-hrep="${esc(c.sym)}"${p.replace.has(c.sym) ? ' checked' : ''}> <span><b>${esc(c.sym)}</b> <span class="nm">${esc(c.name || '')}</span><br>
+        <span class="nm">אצלך ${c.E.length === 1 ? 'שורה אחת' : c.E.length + ' שורות'} (${c.E.map(t => dmy(t.date)).join(', ')}), בקובץ ${c.F.length === 1 ? 'פעולה אחת' : c.F.length + ' פעולות'}. ${same ? `השינוי בכמות זהה (${q(c.eNet)}), ולכן ההחלפה לא משנה כמה יחידות יש לך.` : `<span style="color:var(--warn)">אצלך ${q(c.eNet)} יחידות נטו בתאריכים האלה ובקובץ ${q(c.fNet)}: ההחלפה תשנה את הכמות.</span>`}</span></span></label>`; }).join('')}</div>` : ''}
+    ${unk.length ? `<div class="subhead">ניירות זרים שהבנק רשם לפי מספר. כתוב את הסימול (למשל AAPL) כדי לכלול אותם:</div><div class="bmgrid">${unk.map(u => `<div><label for="hm_${esc(u.code)}">${esc(u.name)} · ${esc(u.code)} (${u.n} שורות)</label><input id="hm_${esc(u.code)}" data-hmap="${esc(u.code)}" value="${esc(histPlan.symFor[u.code] || '')}" placeholder="סימול"></div>`).join('')}</div>` : ''}
+    ${all.length ? `<details style="margin-top:10px"${all.length <= 12 ? ' open' : ''}><summary>הצג את ${all.length} הפעולות שיתווספו</summary><div class="tablewrap"><table><thead><tr><th>תאריך</th><th>סוג</th><th>נייר</th><th>כמות</th><th>מחיר / סכום</th></tr></thead><tbody>${all.map(row).join('')}</tbody></table></div></details>
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="btn" id="hpGo">הוסף ${all.length} פעולות לתיק</button>${p.remove.length ? `<span class="nm">ויוחלפו ${p.remove.length} שורות שסימנת</span>` : ''}</div>`
+      : '<div class="hint" style="margin-top:10px">אין מה להוסיף: כל הפעולות שבקובץ כבר רשומות.</div>'}
+  </div>`;
+}
+function histDonePanel(){
+  const r = histDone;
+  return `<div class="panel welcome histplan"><div class="toolbar"><h2>פירוט הפעולות נוסף</h2><button type="button" class="btn ghost" id="hdClose">סגור</button></div>
+    <ul>${r.rm ? `<li>${r.rm === 1 ? 'שורה אחת שסימנת הוחלפה' : r.rm + ' שורות שסימנת הוחלפו'} בפירוט מהבנק.</li>` : ''}<li>נוספו ${r.n} קניות ומכירות ו-${r.d} דיבידנדים מ-${dmy(r.from)} עד ${dmy(r.to)}${r.newN ? `, כולל ${r.newN === 1 ? 'נייר חדש אחד' : r.newN + ' ניירות חדשים'}` : ''}. ${r.rm ? 'כל השאר' : 'כל מה שהיה רשום קודם'} נשאר כמו שהיה.</li>
+    <li>הפעולות שנוספו מסומנות בהערה "ייבוא פעולות מהבנק". טעינה חוזרת של אותו קובץ, או של קובץ חדש יותר, תוסיף רק את מה שעוד חסר.</li></ul>
+    <button type="button" class="btn ghost" id="hdUndo">בטל את הייבוא</button></div>`;
+}
+function startHist(P, fname){
+  const symFor = {};
+  for (const it of P.items) if (it.cur === 'USD' && /^\d+$/.test(it.code) && !(it.code in symFor)) symFor[it.code] = histGuessSym(it, P.items);
+  histPlan = {P, fname, symFor, replace: new Set(), plan: null}; histPlan.plan = planHist(P, symFor, histPlan.replace);
+  bankMap = null; bankResult = null; histDone = null; VIEW = 'stocks';
+  render(true); window.scrollTo({top: 0, behavior: 'smooth'});
+}
+app.addEventListener('change', e => {
+  const code = e.target.dataset && e.target.dataset.hmap; if (!code || !histPlan) return;
+  histPlan.symFor[code] = e.target.value.trim().toUpperCase();
+  histPlan.plan = planHist(histPlan.P, histPlan.symFor, histPlan.replace); render(true);
+});
+app.addEventListener('change', e => {
+  const sym = e.target.dataset && e.target.dataset.hrep; if (!sym || !histPlan) return;
+  if (e.target.checked) histPlan.replace.add(sym); else histPlan.replace.delete(sym);
+  histPlan.plan = planHist(histPlan.P, histPlan.symFor, histPlan.replace); render(true);
+});
+app.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('#hpCancel,#hpGo,#hdClose,#hdUndo'); if (!t) return;
+  if (t.id === 'hpCancel'){ histPlan = null; render(true); return; }
+  if (t.id === 'hdClose'){ histDone = null; render(true); return; }
+  if (t.id === 'hdUndo'){ if (histDone && histDone.before){ S = histDone.before; histDone = null; render(true); save(); } return; }
+  if (t.id === 'hpGo' && histPlan){
+    const map = {}; for (const [k, v] of Object.entries(histPlan.symFor)) if (v) map[k] = v;
+    applyHist(histPlan.plan); if (Object.keys(map).length) S.histMap = Object.assign(S.histMap || {}, map);
+    render(true); save(); refreshQuotes(); window.scrollTo({top: 0, behavior: 'smooth'});
+  }
+});
 function hasPrev(){ try { const d = JSON.parse(localStorage.getItem(LS_PREV) || 'null'); return !!(d && d.tx && d.tx.length); } catch(e){ return false; } }
 // add-only "כל הכספים" data: accounts are matched by institution + name (missing ones are added), snapshots on a date that already exists are skipped
 function nwMerge(src){
