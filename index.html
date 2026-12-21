@@ -697,7 +697,7 @@ async function refreshQuotes(){
   if (!liveFx || !liveEur){ try { const j = await getJSON('https://open.er-api.com/v6/latest/USD'); if (j && j.rates && j.rates.ILS){ if (!liveFx) liveFx = j.rates.ILS; if (!liveEur && j.rates.EUR) liveEur = j.rates.ILS / j.rates.EUR; } } catch(e){} }
   quoteState = ok ? 'ok' : 'error';
   saveQuoteCache(); refreshing = false;
-  loadHistory(); loadMarket();
+  loadHistory(); loadMarket(); loadFees();
   safeRender();
 }
 const missingSyms = () => dataSyms ? [...new Set(Object.keys(S.stocks).filter(s => !(S.stocks[s].manual) && !S.stocks[s].bank && (S.stocks[s].cur !== 'ILS' || S.stocks[s].yahoo) && !Q[ySym(s)]).map(ySym))] : [];
@@ -927,17 +927,32 @@ const FUND_FEES = {
   '5139324': [0.04, 0], '230011': [0, 0],
 };
 // {r: total annual %, src: 'mine' | 'list', m, t} or null when unknown
+// US stocks/ETFs: expense ratios from fees.json (data branch, refreshed weekly by the GitHub Action); a stock has none.
+const FEES_URL = `https://raw.githubusercontent.com/${REPO}/data/fees.json`, LS_FEES = 'portfolio-tracker-fees';
+let FEES = null, feesGot = 0;
+try { const m = JSON.parse(localStorage.getItem(LS_FEES) || 'null'); if (m){ FEES = m.f || null; feesGot = m.got || 0; } } catch(e){}
+async function loadFees(){
+  if (FEES && Date.now() - feesGot < 6 * 3600e3) return;
+  const j = await getJSON(FEES_URL + '?t=' + Math.floor(Date.now() / 3600e3)).catch(() => null);
+  if (j && j.f){ FEES = j; feesGot = Date.now(); try { localStorage.setItem(LS_FEES, JSON.stringify({f: FEES, got: feesGot})); } catch(e){} safeRender(); }
+}
+// {r: total annual %, src: 'mine' | 'list' | 'yahoo' | 'stock', m, t, d} or null when unknown
 function fundFee(sym){
   const st = S.stocks[sym] || {};
   if (st.mf != null && st.mf !== '' && !isNaN(st.mf)) return {r: +st.mf, src: 'mine'};
-  const f = FUND_FEES[sym]; return f ? {r: f[0] + f[1], m: f[0], t: f[1], src: 'list'} : null;
+  if (st.cur === 'ILS'){ const f = FUND_FEES[sym]; return f ? {r: f[0] + f[1], m: f[0], t: f[1], src: f[0] + f[1] ? 'list' : 'stock'} : null; }
+  const y = ySym(sym), e = FEES && FEES.f && FEES.f[y];
+  if (e && e.er != null) return {r: +e.er, src: e.stk ? 'stock' : 'yahoo', d: e.t};
+  const sc = HIST && HIST.sec && HIST.sec[y];
+  return sc && !sc.etf ? {r: 0, src: 'stock'} : null;
 }
 const feeTd = p => {
   const f = p.qty > 0 ? fundFee(p.sym) : null;
-  if (!f) return `<td class="num">${p.qty > 0 ? `<span class="nm" title="אין עדיין נתון. אפשר להקליד דמי ניהול בטופס 'ערוך'">לא ידוע</span>` : '—'}</td>`;
+  if (!f) return `<td class="num">${p.qty > 0 ? `<span class="nm" title="${p.cur === 'ILS' ? `אין עדיין נתון. אפשר להקליד דמי ניהול בטופס 'ערוך'` : 'אין עדיין נתון. הוא יגיע בעדכון השבועי האוטומטי'}">לא ידוע</span>` : '—'}</td>`;
   const yr = p.value * f.r / 100;
-  const tip = f.src === 'mine' ? 'הזנת בעצמך' : f.r ? `דמי ניהול ${f.m.toFixed(2)}% + דמי נאמנות ${f.t.toFixed(2)}% (נבדק ${FUND_FEES_DATE})` : 'מניה רגילה, אין דמי ניהול';
-  return `<td class="num"><span title="${esc(tip)}">${f.r.toFixed(2)}%</span><div class="nm">${!f.r ? 'אין דמי ניהול' : yr >= 1 ? `≈${fmt(yr, 'ILS')} בשנה` : 'פחות מ-₪1 בשנה'}</div></td>`;
+  const tip = f.src === 'mine' ? 'הזנת בעצמך' : f.src === 'stock' ? 'מניה רגילה, אין דמי ניהול' : f.src === 'yahoo' ? `דמי ניהול שנתיים (expense ratio) לפי Yahoo Finance, עודכן ${dmy(f.d)}` : `דמי ניהול ${f.m.toFixed(2)}% + דמי נאמנות ${f.t.toFixed(2)}% (נבדק ${FUND_FEES_DATE})`;
+  if (f.src === 'stock') return `<td class="num"><span class="nm" title="${esc(tip)}">מניה</span><div class="nm">אין דמי ניהול</div></td>`;
+  return `<td class="num"><span title="${esc(tip)}">${f.r.toFixed(2)}%</span><div class="nm">${!f.r ? 'אין דמי ניהול' : yr >= 1 ? `≈${fmt(yr, p.cur)} בשנה` : `פחות מ-${CUR[p.cur]}1 בשנה`}</div></td>`;
 };
 
 // Holdings + sales tables for one market. USD: live prices, amounts in the display currency.
@@ -953,7 +968,7 @@ function tablesFor(L, O, C, SL, ils, B){
     return `<tr class="sub lot"><td>${esc(dmy(l.d))}<div class="nm">קנייה · ${yrs >= 1 ? `מוחזק ${yrs.toFixed(1)} שנים` : `לפני ${Math.max(1, Math.round(yrs * 12))} חודשים`}</div></td><td></td>
       <td class="num">${l.q.toLocaleString('en-US',{maximumFractionDigits:4})}${Math.abs(l.q - l.q0) > 1e-9 ? `<div class="nm">מתוך ${l.q0.toLocaleString('en-US',{maximumFractionDigits:4})}, השאר נמכר</div>` : ''}</td>
       <td class="num">${U(l.pr, p.cur)}<div class="nm">עלות ${fmt(l.c, p.cur)}</div></td><td></td><td></td><td></td>
-      <td class="num">${fmt(v, p.cur)}</td><td class="num ${cls(un)}">${fmtSigned(un, p.cur)}</td><td class="num ${cls(un)}">${pct(pc)}</td>
+      <td class="num">${fmt(v, p.cur)}</td><td></td><td class="num ${cls(un)}">${fmtSigned(un, p.cur)}</td><td class="num ${cls(un)}">${pct(pc)}</td>
       <td class="num net ${cls(un)}">${fmtSigned(un * (1 - TAX), p.cur)}</td><td class="num net ${cls(un)}">${pc != null ? pct(pc * (1 - TAX)) : '—'}</td><td></td><td></td><td></td></tr>`; }).join('');
   const holdRows = sortRows(showClosed ? L : O, hk, {
     sym: p => p.sym, sec: secKey, qty: p => p.qty, avg: p => p.avg, price: p => p.price, day: p => p.dayChg,
@@ -974,7 +989,7 @@ function tablesFor(L, O, C, SL, ils, B){
       <td class="num">${U(p.avg, p.cur)}</td>
       <td class="num"><input class="priceIn" type="number" step="any" min="0" data-sym="${esc(p.sym)}"${ils ? ' data-ag="1"' : ''} value="${p.price != null ? +(p.price * (ils ? 100 : 1)).toFixed(ils ? 2 : 4) : ''}" aria-label="מחיר נוכחי ${esc(p.sym)}"><div class="nm">${badge} ${esc(when)}${back}</div></td>
       ${ils ? '' : hiTd(p)}<td class="num ${cls(p.dayChg)}">${p.dayChg != null ? pct(p.dayChg) : '—'}</td>
-      <td class="num">${fmt(p.value, p.cur)}</td>${ils ? feeTd(p) : ''}
+      <td class="num">${fmt(p.value, p.cur)}</td>${feeTd(p)}
       <td class="num ${cls(p.unreal)}">${p.qty>0 ? fmtSigned(p.unreal, p.cur) : '—'}</td>
       <td class="num ${cls(p.unreal)}">${p.qty>0 ? pct(p.unrealPct) : '—'}</td>
       <td class="num net ${cls(p.unreal)}">${p.qty>0 ? fmtSigned(p.unreal * (1 - TAX), p.cur) : '—'}</td>
@@ -1034,7 +1049,7 @@ function tablesFor(L, O, C, SL, ils, B){
   const salesDiv = SL.reduce((a, s) => a + T(s.div, s.cur), 0);
   const HO = O.filter(p => p.qty > 0), hs = f => HO.reduce((a, p) => a + T(f(p), p.cur), 0);
   const hCost = hs(p => p.cost), hVal = hs(p => p.value), hUn = hs(p => p.unreal), hDiv = hs(p => p.div), hNet = hs(p => holdNet(p));
-  const holdFoot = HO.length ? `<tfoot><tr><td>סה"כ<div class="nm">${HO.length} אחזקות</div></td>${ils ? '' : '<td></td>'}<td></td><td class="num">${fmt(hCost, F)}<div class="nm">עלות</div></td><td></td><td></td><td class="num">${fmt(hVal, F)}</td>${ils ? (() => { let yr = 0, v = 0; for (const p of HO){ const f = fundFee(p.sym); if (f){ yr += p.value * f.r / 100; v += p.value; } } return `<td class="num">${v ? `${(yr / v * 100).toFixed(2)}%<div class="nm">≈${fmt(yr, 'ILS')} בשנה</div>` : '—'}</td>`; })() : ''}<td class="num ${cls(hUn)}">${fmtSigned(hUn, F)}</td><td class="num ${cls(hUn)}">${pct(hCost ? hUn/hCost : null)}</td><td class="num net ${cls(hUn)}">${fmtSigned(hUn * (1 - TAX), F)}</td><td class="num net ${cls(hUn)}">${pct(hCost ? hUn*(1 - TAX)/hCost : null)}</td><td class="num">${hDiv ? fmt(hDiv, F) : '—'}</td>${ils ? '' : (() => { const y = portYield(HO); return `<td class="num">${y != null ? `<span class="yl ${ylTier(y)}">${(y * 100).toFixed(2)}%</span><div class="nm">ממוצע משוקלל</div>` : '—'}</td>`; })()}${totalCell(hNet, hCost, F)}</tr></tfoot>` : '';
+  const holdFoot = HO.length ? `<tfoot><tr><td>סה"כ<div class="nm">${HO.length} אחזקות</div></td>${ils ? '' : '<td></td>'}<td></td><td class="num">${fmt(hCost, F)}<div class="nm">עלות</div></td><td></td><td></td><td class="num">${fmt(hVal, F)}</td>${(() => { let yr = 0, v = 0, miss = 0; for (const p of HO){ const f = fundFee(p.sym); if (f){ yr += T(p.value, p.cur) * f.r / 100; v += T(p.value, p.cur); } else miss++; } return `<td class="num">${v ? `${(yr / v * 100).toFixed(2)}%<div class="nm">≈${fmt(yr, F)} בשנה${miss ? ` · ${miss} ללא נתון` : ''}</div>` : '—'}</td>`; })()}<td class="num ${cls(hUn)}">${fmtSigned(hUn, F)}</td><td class="num ${cls(hUn)}">${pct(hCost ? hUn/hCost : null)}</td><td class="num net ${cls(hUn)}">${fmtSigned(hUn * (1 - TAX), F)}</td><td class="num net ${cls(hUn)}">${pct(hCost ? hUn*(1 - TAX)/hCost : null)}</td><td class="num">${hDiv ? fmt(hDiv, F) : '—'}</td>${ils ? '' : (() => { const y = portYield(HO); return `<td class="num">${y != null ? `<span class="yl ${ylTier(y)}">${(y * 100).toFixed(2)}%</span><div class="nm">ממוצע משוקלל</div>` : '—'}</td>`; })()}${totalCell(hNet, hCost, F)}</tr></tfoot>` : '';
   const salesTotal = SL.reduce((a, s) => a + T(s.profit, s.cur), 0);
 
   return `
@@ -1049,9 +1064,9 @@ function tablesFor(L, O, C, SL, ils, B){
       </div>
       ${ils && ilAddOpen ? ilForm() : ''}
       ${L.length ? `<div class="tablewrap"><table class="sticky1">
-        <thead><tr>${th(hk,'sym','מניה')}${ils ? '' : th(hk,'sec','סקטור')}${th(hk,'qty','כמות')}${th(hk,'avg','מחיר קנייה ממוצע')}${th(hk,'price','מחיר נוכחי')}${ils ? '' : th(hk,'hi','שיא 3 שנים')}${th(hk,'day','היום')}${th(hk,'value','שווי')}${ils ? th(hk,'mf','דמי ניהול') : ''}${th(hk,'unreal','רווח/הפסד')}${th(hk,'pct','%')}${th(hk,'net','רווח אחרי 25% מס')}${th(hk,'netpct','% נטו')}${th(hk,'div','סה"כ דיבידנדים')}${ils ? '' : th(hk,'yld','תשואת דיבידנד')}${th(hk,'total','סה"כ רווח נטו')}</tr></thead>
-        <tbody>${rows || '<tr><td colspan="${ils ? 13 : 14}" class="empty">כל המניות נמכרו</td></tr>'}</tbody>${holdFoot}</table></div>
-        ${ils ? `<div class="hint">עמודת "דמי ניהול" מראה את דמי הניהול השנתיים של כל קרן (כולל דמי נאמנות), ומתחת כמה זה בערך בשקלים בשנה לפי השווי של היום. הקרן גובה אותם מתוך מחיר היחידה כל יום, כך שהם כבר כלולים ברווח שמוצג ואין חיוב נפרד. הנתונים נבדקו ב-${FUND_FEES_DATE} מדף כל קרן ב-TheMarker. אם קרן שינתה דמי ניהול, אפשר לתקן ב"ערוך".</div>` : `<div class="hint">המחירים מתעדכנים לבד כל 15 דקות בערך. כדי לקבוע מחיר בעצמך, הקלד אותו בעמודת "מחיר נוכחי". את סך הדיבידנדים שקיבלת מכל מניה מעדכנים ישירות בעמודה האחרונה, מתי שנוח לך (מניות בארה"ב בדולרים). מניות ישראליות מוצגות למטה, באזור "מניות בשקלים".</div>`}
+        <thead><tr>${th(hk,'sym','מניה')}${ils ? '' : th(hk,'sec','סקטור')}${th(hk,'qty','כמות')}${th(hk,'avg','מחיר קנייה ממוצע')}${th(hk,'price','מחיר נוכחי')}${ils ? '' : th(hk,'hi','שיא 3 שנים')}${th(hk,'day','היום')}${th(hk,'value','שווי')}${th(hk,'mf','דמי ניהול')}${th(hk,'unreal','רווח/הפסד')}${th(hk,'pct','%')}${th(hk,'net','רווח אחרי 25% מס')}${th(hk,'netpct','% נטו')}${th(hk,'div','סה"כ דיבידנדים')}${ils ? '' : th(hk,'yld','תשואת דיבידנד')}${th(hk,'total','סה"כ רווח נטו')}</tr></thead>
+        <tbody>${rows || '<tr><td colspan="${ils ? 13 : 16}" class="empty">כל המניות נמכרו</td></tr>'}</tbody>${holdFoot}</table></div>
+        ${ils ? `<div class="hint">עמודת "דמי ניהול" מראה את דמי הניהול השנתיים של כל קרן (כולל דמי נאמנות), ומתחת כמה זה בערך בשקלים בשנה לפי השווי של היום. הקרן גובה אותם מתוך מחיר היחידה כל יום, כך שהם כבר כלולים ברווח שמוצג ואין חיוב נפרד. הנתונים נבדקו ב-${FUND_FEES_DATE} מדף כל קרן ב-TheMarker. אם קרן שינתה דמי ניהול, אפשר לתקן ב"ערוך".</div>` : `<div class="hint">המחירים מתעדכנים לבד כל 15 דקות בערך. כדי לקבוע מחיר בעצמך, הקלד אותו בעמודת "מחיר נוכחי". את סך הדיבידנדים שקיבלת מכל מניה מעדכנים ישירות בעמודה האחרונה, מתי שנוח לך (מניות בארה"ב בדולרים). מניות ישראליות מוצגות למטה, באזור "מניות בשקלים". בעמודת "דמי ניהול" מופיעים דמי הניהול השנתיים של כל קרן סל (expense ratio, לפי Yahoo Finance, מתעדכן פעם בשבוע), ומתחת כמה זה בערך בשנה לפי השווי של היום. הקרן גובה אותם מתוך המחיר, כך שהם כבר כלולים ברווח. למניה רגילה אין דמי ניהול.</div>`}
         ${missingSyms().filter(y => y.endsWith('.TA') === ils).length ? `<div class="hint" style="color:var(--warn)">אין עדיין מחיר חי ל-${esc(missingSyms().filter(y => y.endsWith('.TA') === ils).join(', '))}. <a href="${SYMBOLS_EDIT_URL}" target="_blank" rel="noopener">הוסף לרשימת המניות ב-GitHub</a>, שורה לכל סימול, ושמור.</div>` : ''}`
       : `<div class="empty">${ils ? 'עדיין אין מניות בשקלים. לחץ על + כדי להוסיף.' : 'עדיין אין מניות. הוסף קנייה ראשונה בטופס למטה.'}</div>`}
     </div>

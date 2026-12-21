@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [symbols.txt, universe.txt, scripts/fetch_prices.py, scripts/fetch_history.py, scripts/fetch_analysts.py]
+    paths: [symbols.txt, universe.txt, scripts/fetch_prices.py, scripts/fetch_history.py, scripts/fetch_analysts.py, scripts/fetch_fees.py]
 
 permissions:
   contents: write
@@ -35,13 +35,17 @@ jobs:
         run: |
           curl -sfL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/data/analysts.json" -o analysts.json || true
           python3 scripts/fetch_analysts.py symbols.txt analysts.json universe.txt history.json || true
+      - name: Fund management fees (expense ratios), each refreshed about once a week
+        run: |
+          curl -sfL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/data/fees.json" -o fees.json || true
+          python3 scripts/fetch_fees.py symbols.txt fees.json history.json || true
       - name: Publish to the data branch, then keep refreshing every 10 minutes while the US market is open
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # GitHub runs scheduled workflows late or skips them when busy, so one run covers the next ~50 minutes itself
           publish() {
-            rm -rf out && mkdir out && cp prices.json out/ && { [ -s history.json ] && cp history.json out/ || true; } && { [ -s analysts.json ] && cp analysts.json out/ || true; }
+            rm -rf out && mkdir out && cp prices.json out/ && { [ -s history.json ] && cp history.json out/ || true; } && { [ -s analysts.json ] && cp analysts.json out/ || true; } && { [ -s fees.json ] && cp fees.json out/ || true; }
             ( cd out && git init -q -b data && git add . \
               && git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Update prices" \
               && git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data )
