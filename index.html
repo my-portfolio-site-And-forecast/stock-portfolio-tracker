@@ -1097,7 +1097,7 @@ function tablesFor(L, O, C, SL, ils, B){
 
 // Summary cards at the top of the stocks page, in three labeled rows:
 // foreign stocks in dollars, shekel stocks in shekels, and one combined number in shekels.
-function summaryCards(listUS, openUS, salesUS, openIL){
+function summaryCards(listUS, openUS, salesUS, openIL, salesIL = []){
   const fx = fxRate();
   const usd = (v, cur) => cur === 'ILS' ? v / fx : cur === 'USD' ? v : toBase(v, cur) / (S.base === 'USD' ? 1 : fx);
   const sum = (A, f) => A.reduce((a, p) => a + f(p), 0);
@@ -1118,14 +1118,17 @@ function summaryCards(listUS, openUS, salesUS, openIL){
       ${card('רווח לפני מס (חו"ל)', uUn, 'USD', ur(uUn))}
       ${card('רווח נטו אחרי 25% מס (חו"ל)', uNet, 'USD', ur(uNet), '', 1)}
       ${card('רווח נטו + דיבידנדים (חו"ל)', uNetDiv, 'USD', ur(uNetDiv), `דיבידנדים <bdi dir="ltr">${fmt(uDiv, 'USD')}</bdi>`, 1)}
-      <div class="card net tc ${cls(uLocked)}"><div class="lbl">רווח שכבר הורווח בוודאות (חו"ל)</div><div class="val">${fmtSigned(uLocked, 'USD')}</div><div class="small" dir="rtl">מכירות אחרי מס <bdi dir="ltr">${fmtSigned(uSaleNet, 'USD')}</bdi>${uXfee ? ` · עמלות <bdi dir="ltr">-${fmt(uXfee, 'USD')}</bdi>` : ''} · דיבידנדים <bdi dir="ltr">${fmt(uDiv, 'USD')}</bdi>${uSoldCost ? ` · <bdi dir="ltr">${pct(uRealNet / uSoldCost)}</bdi> על מה שנמכר` : ''}</div></div>
+      <div class="card net tc ${cls(uLocked)}"><div class="lbl">רווח שכבר הורווח בוודאות (חו"ל)</div><div class="val">${fmtSigned(uLocked, 'USD')}</div><div class="small" dir="rtl">מכירות נטו <bdi dir="ltr">${fmtSigned(uRealNet, 'USD')}</bdi> · דיבידנדים <bdi dir="ltr">${fmt(uDiv, 'USD')}</bdi>${uSoldCost ? ` · <bdi dir="ltr">${pct(uRealNet / uSoldCost)}</bdi> על מה שנמכר` : ''}</div></div>
     </div>`;
   // Row 2: shekel stocks, always in shekels, no dividends
   const iVal = sum(openIL, p => p.value), iCost = sum(openIL, p => p.cost), iUn = iVal - iCost, iNet = iUn * (1 - TAX), ir = v => iCost ? v / iCost : null;
-  if (openIL.length) out += `<div class="cards sumrow">${rowH('מניות בשקלים')}
+  // Locked in from shekel sales: after-tax profit minus extra fees typed on sales (no dividends, as in the rest of this row)
+  const iLocked = sum(salesIL, x => x.profit * (1 - TAX) - (x.xfee || 0)), iSoldCost = sum(salesIL, x => x.cost);
+  if (openIL.length || salesIL.length) out += `<div class="cards sumrow">${rowH('מניות בשקלים')}
       <div class="card"><div class="lbl">שווי המניות בשקלים</div><div class="val">${fmt(iVal, 'ILS')}</div><div class="small" dir="rtl">עלות <bdi dir="ltr">${fmt(iCost, 'ILS')}</bdi></div></div>
       ${card('רווח לפני מס (שקלים)', iUn, 'ILS', ir(iUn))}
       ${card('רווח נטו אחרי 25% מס (שקלים)', iNet, 'ILS', ir(iNet), '', 1)}
+      ${salesIL.length ? `<div class="card net tc ${cls(iLocked)}"><div class="lbl">רווח שכבר הורווח בוודאות (שקלים)</div><div class="val">${fmtSigned(iLocked, 'ILS')}</div><div class="small" dir="rtl">מכירות נטו אחרי 25% מס ועמלות${iSoldCost ? ` · <bdi dir="ltr">${pct(iLocked / iSoldCost)}</bdi> על מה שנמכר` : ''}</div></div>` : ''}
     </div>`;
   // Top row: both together in shekels at the live rate. Total value (gross, net below), and
   // (dollar profit + shekel profit) after 25% tax + foreign dividends.
@@ -2656,6 +2659,7 @@ const INFO = {
   'רווח נטו אחרי 25% מס (שקלים)': 'הרווח לפני מס של מניות השקלים כפול 0.75. לא כולל דיבידנדים ומכירות. האחוז: מתוך העלות.',
   'סך כל המניות (ברוטו)': 'כמה שוות היום כל המניות שבידיך, בחו"ל ובשקלים יחד, בשקלים (הדולרים לפי השער שבכותרת השורה), לפני מס. מתחת: כמה יישאר אחרי 25% מס על הרווח שעוד לא מומש, והסכום בדולרים.',
   'רווח שכבר הורווח בוודאות (חו"ל)': 'רווח שכבר בכיס ולא תלוי במחיר: הרווח מכל המכירות בחו"ל אחרי 25% מס (פחות עמלות שהזנת בטבלת המכירות), ועוד כל הדיבידנדים מחו"ל שהתקבלו. הדיבידנדים כבר נטו.',
+  'רווח שכבר הורווח בוודאות (שקלים)': 'הרווח מכל המכירות של מניות בשקלים, אחרי 25% מס ופחות העמלות שהזנת בטבלת המכירות. בלי דיבידנדים, כמו בשאר השורה.',
   'רווח כולל נטו בשקלים (חו"ל + שקלים + דיבידנדים)': 'הרווח של המניות בחו"ל מומר לשקלים לפי שער הדולר העדכני, ועוד הרווח של מניות השקלים, הכול אחרי 25% מס, ועוד הדיבידנדים מחו"ל (מומרים לשקלים). לא כולל רווח שכבר מומש. האחוז: מתוך העלות של כל מה שמוחזק, בשקלים.',
   'המובילה היום': 'המניה שעלתה הכי הרבה באחוזים היום, מסגירת אתמול.',
   'החלשה היום': 'המניה שירדה הכי הרבה באחוזים היום, מסגירת אתמול.',
@@ -2985,7 +2989,7 @@ function render(keepForm){
     ${histPlan ? histPlanPanel() : histDone ? histDonePanel() : bankMap ? bankMapPanel() : bankResult ? `<div class="panel welcome bankres"><div class="toolbar"><h2>ייבוא מקובץ הבנק</h2><button type="button" class="btn ghost" id="bankClose">סגור</button></div>${bankResultHtml(bankResult)}</div>` : S.tx.length ? '' : welcomePanel()}
 
     ${backupBanner()}
-    ${summaryCards(listUS, openUS, salesUS, openIL)}
+    ${summaryCards(listUS, openUS, salesUS, openIL, salesIL)}
 
     ${splitNewsBanner()}${splitBanner()}${staleBanner(openUS)}
     ${insights(openUS, salesUS, tot, B)}
