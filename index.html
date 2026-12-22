@@ -277,8 +277,9 @@ td .nm{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
 .ilname{font-weight:700;color:var(--ink);line-height:1.3;max-width:230px;min-width:150px;white-space:normal;overflow-wrap:anywhere}
 .ilnum{font-size:11px;color:var(--muted);direction:ltr;text-align:right}
 .ilnum .link{font-size:11px;padding:0 4px}
-.sumrow{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:14px}
+.sumrow{grid-template-columns:repeat(5,minmax(0,1fr));margin-bottom:14px}
 .sumrow .card.wide{grid-column:span 2}
+@media (max-width:1200px){.sumrow{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:900px){.sumrow{grid-template-columns:1fr 1fr}}
 .sumh{grid-column:1/-1;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:-4px}
 .info{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;border:1px solid currentColor;font-size:10px;font-weight:700;font-style:italic;font-family:Georgia,serif;cursor:help;position:relative;margin-inline-start:6px;vertical-align:1px}
@@ -1108,11 +1109,15 @@ function summaryCards(listUS, openUS, salesUS, openIL){
   const uDay = sum(openUS, p => usd(p.day, p.cur)), uDayBase = sum(openUS, p => p.day ? usd(p.prev * p.qty, p.cur) : 0);
   const uDiv = sum(listUS, p => usd(p.div || 0, p.cur)) + sum(salesUS, x => usd(x.div || 0, x.cur));
   const uNet = uUn * (1 - TAX), uNetDiv = uNet + uDiv, ur = v => uCost ? v / uCost : null;
-  if (openUS.length || uDiv) out += `<div class="cards sumrow">${rowH('מניות בחו"ל · בדולרים')}
+  // Locked in: after-tax profit of every foreign sale (minus extra fees typed on sales) + every foreign dividend received
+  const uRealNet = sum(salesUS, x => usd(x.profit * (1 - TAX) - (x.xfee || 0), x.cur)), uLocked = uRealNet + uDiv;
+  const uSoldCost = sum(salesUS, x => usd(x.cost, x.cur));
+  if (openUS.length || uDiv || salesUS.length) out += `<div class="cards sumrow">${rowH('מניות בחו"ל · בדולרים')}
       <div class="card"><div class="lbl">שווי המניות בחו"ל</div><div class="val">${fmt(uVal, 'USD')}</div><div class="small" dir="rtl">עלות <bdi dir="ltr">${fmt(uCost, 'USD')}</bdi>${uDayBase ? ` · <span class="${cls(uDay)}">היום <bdi dir="ltr">${fmtSigned(uDay, 'USD')}</bdi></span>` : ''}</div></div>
       ${card('רווח לפני מס (חו"ל)', uUn, 'USD', ur(uUn))}
       ${card('רווח נטו אחרי 25% מס (חו"ל)', uNet, 'USD', ur(uNet), '', 1)}
       ${card('רווח נטו + דיבידנדים (חו"ל)', uNetDiv, 'USD', ur(uNetDiv), `דיבידנדים <bdi dir="ltr">${fmt(uDiv, 'USD')}</bdi>`, 1)}
+      <div class="card net tc ${cls(uLocked)}"><div class="lbl">רווח שכבר הורווח בוודאות (חו"ל)</div><div class="val">${fmtSigned(uLocked, 'USD')}</div><div class="small" dir="rtl">מכירות נטו <bdi dir="ltr">${fmtSigned(uRealNet, 'USD')}</bdi> · דיבידנדים <bdi dir="ltr">${fmt(uDiv, 'USD')}</bdi>${uSoldCost ? ` · <bdi dir="ltr">${pct(uRealNet / uSoldCost)}</bdi> על מה שנמכר` : ''}</div></div>
     </div>`;
   // Row 2: shekel stocks, always in shekels, no dividends
   const iVal = sum(openIL, p => p.value), iCost = sum(openIL, p => p.cost), iUn = iVal - iCost, iNet = iUn * (1 - TAX), ir = v => iCost ? v / iCost : null;
@@ -1121,12 +1126,15 @@ function summaryCards(listUS, openUS, salesUS, openIL){
       ${card('רווח לפני מס (שקלים)', iUn, 'ILS', ir(iUn))}
       ${card('רווח נטו אחרי 25% מס (שקלים)', iNet, 'ILS', ir(iNet), '', 1)}
     </div>`;
-  // Row 3: both together in shekels at the live rate: (dollar profit + shekel profit) after 25% tax + foreign dividends
-  if (openIL.length && (openUS.length || uDiv)){
-    const tCost = uCost * fx + iCost, tNet = (uUn * fx + iUn) * (1 - TAX) + uDiv * fx;
-    out += `<div class="cards sumrow">${rowH(`כל התיק יחד · בשקלים (דולר לפי שער ${fx.toFixed(3)})`)}
+  // Top row: both together in shekels at the live rate. Total value (gross, net below), and
+  // (dollar profit + shekel profit) after 25% tax + foreign dividends.
+  if (openIL.length || openUS.length){
+    const tVal = uVal * fx + iVal, tUn = uUn * fx + iUn, tValNet = tVal - Math.max(tUn, 0) * TAX;
+    const tCost = uCost * fx + iCost, tNet = tUn * (1 - TAX) + uDiv * fx;
+    out = `<div class="cards sumrow">${rowH(`כל התיק יחד · בשקלים (דולר לפי שער ${fx.toFixed(3)})`)}
+      <div class="card main"><div class="lbl">סך כל המניות (ברוטו)</div><div class="val">${fmt(tVal, 'ILS')}</div><div class="small" dir="rtl">נטו אחרי 25% מס: <bdi dir="ltr">${fmt(tValNet, 'ILS')}</bdi> · <bdi dir="ltr">${fmt(tVal / fx, 'USD')}</bdi></div></div>
       <div class="card net tc wide ${cls(tNet)} ${tier(tCost ? tNet / tCost : null)}"><div class="lbl">רווח כולל נטו בשקלים (חו"ל + שקלים + דיבידנדים)</div><div class="val">${fmtSigned(tNet, 'ILS')}</div><div class="small" dir="rtl"><bdi dir="ltr">${pct(tCost ? tNet / tCost : null)}</bdi> מהעלות · חו"ל נטו <bdi dir="ltr">${fmtSigned(uNet * fx, 'ILS')}</bdi> · שקלים נטו <bdi dir="ltr">${fmtSigned(iNet, 'ILS')}</bdi> · דיבידנדים חו"ל <bdi dir="ltr">${fmt(uDiv * fx, 'ILS')}</bdi></div></div>
-    </div>`;
+    </div>` + out;
   }
   return out;
 }
@@ -2645,6 +2653,8 @@ const INFO = {
   'שווי המניות בשקלים': 'כמות כפול המחיר הנוכחי, לכל המניות בשקלים שבידיך. מתחת: כמה שילמת עליהן כולל עמלות.',
   'רווח לפני מס (שקלים)': 'שווי פחות עלות של מניות השקלים שבידיך, לפני מס. האחוז: מתוך העלות.',
   'רווח נטו אחרי 25% מס (שקלים)': 'הרווח לפני מס של מניות השקלים כפול 0.75. לא כולל דיבידנדים ומכירות. האחוז: מתוך העלות.',
+  'סך כל המניות (ברוטו)': 'כמה שוות היום כל המניות שבידיך, בחו"ל ובשקלים יחד, בשקלים (הדולרים לפי השער שבכותרת השורה), לפני מס. מתחת: כמה יישאר אחרי 25% מס על הרווח שעוד לא מומש, והסכום בדולרים.',
+  'רווח שכבר הורווח בוודאות (חו"ל)': 'רווח שכבר בכיס ולא תלוי במחיר: הרווח מכל המכירות בחו"ל אחרי 25% מס (פחות עמלות שהזנת בטבלת המכירות), ועוד כל הדיבידנדים מחו"ל שהתקבלו. הדיבידנדים כבר נטו.',
   'רווח כולל נטו בשקלים (חו"ל + שקלים + דיבידנדים)': 'הרווח של המניות בחו"ל מומר לשקלים לפי שער הדולר העדכני, ועוד הרווח של מניות השקלים, הכול אחרי 25% מס, ועוד הדיבידנדים מחו"ל (מומרים לשקלים). לא כולל רווח שכבר מומש. האחוז: מתוך העלות של כל מה שמוחזק, בשקלים.',
   'המובילה היום': 'המניה שעלתה הכי הרבה באחוזים היום, מסגירת אתמול.',
   'החלשה היום': 'המניה שירדה הכי הרבה באחוזים היום, מסגירת אתמול.',
