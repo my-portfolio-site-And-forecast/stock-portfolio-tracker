@@ -1110,14 +1110,15 @@ function summaryCards(listUS, openUS, salesUS, openIL){
   const uDiv = sum(listUS, p => usd(p.div || 0, p.cur)) + sum(salesUS, x => usd(x.div || 0, x.cur));
   const uNet = uUn * (1 - TAX), uNetDiv = uNet + uDiv, ur = v => uCost ? v / uCost : null;
   // Locked in: after-tax profit of every foreign sale (minus extra fees typed on sales) + every foreign dividend received
-  const uRealNet = sum(salesUS, x => usd(x.profit * (1 - TAX) - (x.xfee || 0), x.cur)), uLocked = uRealNet + uDiv;
+  const uSaleNet = sum(salesUS, x => usd(x.profit * (1 - TAX), x.cur)), uXfee = sum(salesUS, x => usd(x.xfee || 0, x.cur));
+  const uRealNet = uSaleNet - uXfee, uLocked = uRealNet + uDiv;
   const uSoldCost = sum(salesUS, x => usd(x.cost, x.cur));
   if (openUS.length || uDiv || salesUS.length) out += `<div class="cards sumrow">${rowH('מניות בחו"ל · בדולרים')}
       <div class="card"><div class="lbl">שווי המניות בחו"ל</div><div class="val">${fmt(uVal, 'USD')}</div><div class="small" dir="rtl">עלות <bdi dir="ltr">${fmt(uCost, 'USD')}</bdi>${uDayBase ? ` · <span class="${cls(uDay)}">היום <bdi dir="ltr">${fmtSigned(uDay, 'USD')}</bdi></span>` : ''}</div></div>
       ${card('רווח לפני מס (חו"ל)', uUn, 'USD', ur(uUn))}
       ${card('רווח נטו אחרי 25% מס (חו"ל)', uNet, 'USD', ur(uNet), '', 1)}
       ${card('רווח נטו + דיבידנדים (חו"ל)', uNetDiv, 'USD', ur(uNetDiv), `דיבידנדים <bdi dir="ltr">${fmt(uDiv, 'USD')}</bdi>`, 1)}
-      <div class="card net tc ${cls(uLocked)}"><div class="lbl">רווח שכבר הורווח בוודאות (חו"ל)</div><div class="val">${fmtSigned(uLocked, 'USD')}</div><div class="small" dir="rtl">מכירות נטו <bdi dir="ltr">${fmtSigned(uRealNet, 'USD')}</bdi> · דיבידנדים <bdi dir="ltr">${fmt(uDiv, 'USD')}</bdi>${uSoldCost ? ` · <bdi dir="ltr">${pct(uRealNet / uSoldCost)}</bdi> על מה שנמכר` : ''}</div></div>
+      <div class="card net tc ${cls(uLocked)}"><div class="lbl">רווח שכבר הורווח בוודאות (חו"ל)</div><div class="val">${fmtSigned(uLocked, 'USD')}</div><div class="small" dir="rtl">מכירות אחרי מס <bdi dir="ltr">${fmtSigned(uSaleNet, 'USD')}</bdi>${uXfee ? ` · עמלות <bdi dir="ltr">-${fmt(uXfee, 'USD')}</bdi>` : ''} · דיבידנדים <bdi dir="ltr">${fmt(uDiv, 'USD')}</bdi>${uSoldCost ? ` · <bdi dir="ltr">${pct(uRealNet / uSoldCost)}</bdi> על מה שנמכר` : ''}</div></div>
     </div>`;
   // Row 2: shekel stocks, always in shekels, no dividends
   const iVal = sum(openIL, p => p.value), iCost = sum(openIL, p => p.cost), iUn = iVal - iCost, iNet = iUn * (1 - TAX), ir = v => iCost ? v / iCost : null;
