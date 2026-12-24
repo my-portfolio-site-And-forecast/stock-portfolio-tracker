@@ -925,7 +925,9 @@ const FUND_FEES = {
   '5128376': [0.79, 0.03], '5121330': [0.75, 0.04], '5130620': [0.10, 0.03], '5127329': [0.80, 0.03], '5127592': [0.80, 0.03],
   '5131446': [0.50, 0.03], '5137039': [0.85, 0.02], '5130869': [0.80, 0.03], '5125430': [0.80, 0.03], '5131537': [0.80, 0.03],
   '5134234': [0.78, 0.04], '5127725': [1.55, 0.03], '5126123': [0.85, 0.04], '5119730': [0.79, 0.04], '5103718': [0.46, 0.04],
-  '5139324': [0.04, 0], '230011': [0, 0],
+  '5139324': [0.04, 0], '230011': 'stock',
+  // added 24.12.2026 (TheMarker; the iShares UCITS ETF's TER from justETF)
+  '5136999': [0.15, 0.03], '5129192': [0.10, 0.03], '5124482': [0.00, 0.03], '1155324': [0.00, 0.00], '1248384': [0.65, 0],
 };
 // {r: total annual %, src: 'mine' | 'list', m, t} or null when unknown
 // US stocks/ETFs: expense ratios from fees.json (data branch, refreshed weekly by the GitHub Action); a stock has none.
@@ -950,7 +952,7 @@ const US_FEES = {
 function fundFee(sym){
   const st = S.stocks[sym] || {};
   if (st.mf != null && st.mf !== '' && !isNaN(st.mf)) return {r: +st.mf, src: 'mine'};
-  if (st.cur === 'ILS'){ const f = FUND_FEES[sym]; return f ? {r: f[0] + f[1], m: f[0], t: f[1], src: f[0] + f[1] ? 'list' : 'stock'} : null; }
+  if (st.cur === 'ILS'){ const f = FUND_FEES[sym]; return f === 'stock' ? {r: 0, src: 'stock'} : f ? {r: f[0] + f[1], m: f[0], t: f[1], src: 'list'} : null; }
   const y = ySym(sym), e = FEES && FEES.f && FEES.f[y];
   if (e && e.er != null) return {r: +e.er, src: e.stk ? 'stock' : 'yahoo', d: e.t};
   if (US_FEES[y] != null) return {r: US_FEES[y], src: 'us'};
@@ -2745,7 +2747,7 @@ function ilEditForm(p){
     <div><label for="ie_yahoo">סימול לעדכון אוטומטי</label><input id="ie_yahoo" dir="ltr" value="${esc(((S.stocks[p.sym] || {}).yahoo || '').replace(/\.TA$/, ''))}" placeholder="למשל BEZQ (לא חובה)"></div>
     <div><label for="ie_value">שווי נוכחי (₪)</label><input id="ie_value" type="number" step="any" min="0" value="${n(p.value)}"></div>
     <div><label for="ie_div">סה״כ דיבידנדים (₪)</label><input id="ie_div" type="number" step="any" min="0" value="${p.div ? n(p.div) : ''}" placeholder="0"></div>
-    <div><label for="ie_mf">דמי ניהול בשנה (%)</label><input id="ie_mf" type="number" step="any" min="0" value="${(S.stocks[p.sym] || {}).mf ?? ''}" placeholder="${FUND_FEES[p.sym] ? (FUND_FEES[p.sym][0] + FUND_FEES[p.sym][1]).toFixed(2) + ' (מהמחקר)' : 'לא ידוע'}"></div>
+    <div><label for="ie_mf">דמי ניהול בשנה (%)</label><input id="ie_mf" type="number" step="any" min="0" value="${(S.stocks[p.sym] || {}).mf ?? ''}" placeholder="${Array.isArray(FUND_FEES[p.sym]) ? (FUND_FEES[p.sym][0] + FUND_FEES[p.sym][1]).toFixed(2) + ' (מהמחקר)' : FUND_FEES[p.sym] === 'stock' ? '0 (מניה)' : 'לא ידוע'}"></div>
     <div class="acts"><button class="btn" type="submit">שמור</button><button class="link" type="button" id="ieCancel">ביטול</button><span class="msg" id="iemsg"></span></div>
     ${locked ? '<div class="hint" style="grid-column:1/-1">לנייר הזה יש מכירות, לכן כמות, מחיר קנייה ועלות נקבעים מהפעולות שבהיסטוריה.</div>' : ''}
   </form>`;
