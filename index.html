@@ -606,6 +606,34 @@ tr.lot td{font-size:13px}
 @media (max-width:640px){.aibox{left:0;bottom:0;width:100vw;height:100dvh;border-radius:0}.aifab{left:14px;bottom:14px}}
 @media print{.aifab,.aibox{display:none}}
 .aibox .btn{margin:0;width:auto;padding:8px 16px}
+/* page scroll rail: shows where you are, drag to move, arrows jump to the top / bottom */
+.srail{position:fixed;right:0;top:0;bottom:0;z-index:55;width:20px;display:flex;flex-direction:column;background:var(--card);border-left:1px solid var(--line);user-select:none;-webkit-user-select:none}
+.srail[hidden]{display:none}
+.srb{flex:none;height:30px;padding:0;border:0;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer}
+.srb:hover:not(:disabled){background:var(--accent-soft);color:var(--accent)}
+.srb:disabled{opacity:.3;cursor:default}
+.srt{position:relative;flex:1;min-height:0;cursor:pointer}
+.srth{position:absolute;top:0;left:0;right:0;cursor:grab;touch-action:none}
+.srth::before{content:"";position:absolute;top:0;bottom:0;left:4px;right:4px;border-radius:99px;background:var(--accent);opacity:.65}
+.srth:hover::before,.srail.drag .srth::before{opacity:1}
+.srail.drag .srth{cursor:grabbing}
+.srl{position:absolute;right:calc(100% + 10px);top:50%;transform:translateY(-50%);padding:5px 11px;border-radius:9px;background:#1d2321;color:#f3f4f2;font-size:13px;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 14px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .15s}
+.srth:hover .srl,.srail.drag .srl{opacity:1}
+@media (hover:hover) and (pointer:fine){
+  html.has-srail{scrollbar-width:none}
+  html.has-srail::-webkit-scrollbar{display:none}
+  html.has-srail body{padding-right:20px}
+}
+/* touch: a thin line in the page margin; the arrows show only around scrolling so they don't cover the tables */
+@media not all and (hover:hover) and (pointer:fine){
+  .srail{width:26px;top:calc(8px + env(safe-area-inset-top));bottom:calc(14px + env(safe-area-inset-bottom));background:none;border:0;pointer-events:none;gap:6px}
+  .srth{pointer-events:auto}
+  .srth::before{left:auto;right:2px;width:5px}
+  .srail.drag .srth::before{width:9px}
+  .srb{width:40px;height:40px;margin-left:-20px;border-radius:50%;background:var(--card);border:1px solid var(--line);color:var(--accent);box-shadow:0 3px 12px rgba(0,0,0,.2);opacity:0;transition:opacity .25s}
+  .srail.active .srb:not(:disabled){opacity:1;pointer-events:auto}
+}
+@media print{.srail{display:none}html.has-srail body{padding-right:0}}
 </style>
 </head>
 <body>
@@ -4097,6 +4125,63 @@ function aiRun(name, a){
   }
   return {error: 'unknown tool'};
 }
+
+// ---- page scroll rail (outside #app, like the chat, so re-renders don't touch it) ----
+(() => {
+  const root = document.documentElement, rail = document.createElement('div');
+  rail.className = 'srail'; rail.hidden = true;
+  const arrow = d => `<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  rail.innerHTML = `<button type="button" class="srb" title="לראש הדף" aria-label="לראש הדף">${arrow('M2 8l4-4 4 4')}</button><div class="srt" aria-hidden="true"><div class="srth"><span class="srl"></span></div></div><button type="button" class="srb" title="לתחתית הדף" aria-label="לתחתית הדף">${arrow('M2 4l4 4 4-4')}</button>`;
+  document.body.append(rail);
+  const [up, down] = rail.querySelectorAll('.srb'), track = rail.querySelector('.srt'), thumb = rail.querySelector('.srth'), label = rail.querySelector('.srl');
+  let raf = 0, idle = 0, grab = null;
+  const maxY = () => root.scrollHeight - window.innerHeight;
+  const room = () => track.clientHeight - thumb.offsetHeight;
+  // Name of the section on screen: the last visible heading above the upper third of the window.
+  function section(){
+    let name = 'ראש הדף';
+    for (const h of app.querySelectorAll('h2')){
+      const r = h.getBoundingClientRect();
+      if (!r.height) continue;
+      if (r.top > window.innerHeight / 3) break;
+      name = [...h.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join('').trim() || name;
+    }
+    return name;
+  }
+  function draw(){
+    raf = 0;
+    const max = maxY(), on = max > 40;
+    rail.hidden = !on; root.classList.toggle('has-srail', on);
+    if (!on) return;
+    const y = Math.min(max, Math.max(0, window.scrollY)), h = track.clientHeight;
+    thumb.style.height = Math.max(44, Math.round(h * window.innerHeight / root.scrollHeight)) + 'px';
+    thumb.style.transform = `translateY(${room() * y / max}px)`;
+    up.disabled = y < 2; down.disabled = y > max - 2;
+    label.textContent = section();
+  }
+  const queue = () => { if (!raf) raf = requestAnimationFrame(draw); };
+  function wake(){ rail.classList.add('active'); clearTimeout(idle); idle = setTimeout(() => rail.classList.remove('active'), 2500); }
+  const jump = y => { wake(); window.scrollTo({top: y, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); };
+  up.onclick = () => jump(0);
+  down.onclick = () => jump(maxY());
+  const dragTo = e => { wake(); window.scrollTo({top: (e.clientY - track.getBoundingClientRect().top - grab) / Math.max(1, room()) * maxY(), behavior: 'instant'}); queue(); };
+  track.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    e.preventDefault();
+    // On the handle: drag from where it was caught. On the empty track: bring the handle to the pointer.
+    const r = thumb.getBoundingClientRect(), hit = thumb.contains(e.target);
+    grab = hit ? e.clientY - r.top : r.height / 2;
+    track.setPointerCapture(e.pointerId); rail.classList.add('drag');
+    if (hit) queue(); else dragTo(e);
+  });
+  track.addEventListener('pointermove', e => { if (grab != null) dragTo(e); });
+  track.addEventListener('lostpointercapture', () => { grab = null; rail.classList.remove('drag'); });
+  thumb.addEventListener('pointerenter', queue);
+  window.addEventListener('scroll', () => { wake(); queue(); }, {passive: true});
+  window.addEventListener('resize', queue);
+  new ResizeObserver(queue).observe(app);
+  wake(); queue();
+})();
 
 // ---- chat UI (lives outside #app so re-renders don't touch it) ----
 const aiFab = document.createElement('button');
