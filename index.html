@@ -619,13 +619,13 @@ tr.lot td{font-size:13px}
 .srail.drag .srth{cursor:grabbing}
 .srl{position:absolute;right:calc(100% + 10px);top:50%;transform:translateY(-50%);padding:5px 11px;border-radius:9px;background:#1d2321;color:#f3f4f2;font-size:13px;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 14px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .15s}
 .srth:hover .srl,.srail.drag .srl{opacity:1}
-@media (hover:hover) and (pointer:fine){
+@media (hover:hover) and (pointer:fine),(min-width:900px) and (any-pointer:fine){
   html.has-srail{scrollbar-width:none}
   html.has-srail::-webkit-scrollbar{display:none}
   html.has-srail body{padding-right:20px}
 }
 /* touch: a thin line in the page margin; the arrows show only around scrolling so they don't cover the tables */
-@media not all and (hover:hover) and (pointer:fine){
+@media not (((hover:hover) and (pointer:fine)) or ((min-width:900px) and (any-pointer:fine))){
   .srail{width:26px;top:calc(8px + env(safe-area-inset-top));bottom:calc(14px + env(safe-area-inset-bottom));background:none;border:0;pointer-events:none;gap:6px}
   .srth{pointer-events:auto}
   .srth::before{left:auto;right:2px;width:5px}
