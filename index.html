@@ -3164,8 +3164,13 @@ function addTopScrollbars(){
       top = document.createElement('div'); top.className = 'topscroll'; top.setAttribute('aria-hidden', 'true');
       top.appendChild(document.createElement('div'));
       w.parentNode.insertBefore(top, w);
-      top.addEventListener('scroll', () => { if (w.scrollLeft !== top.scrollLeft) w.scrollLeft = top.scrollLeft; });
-      w.addEventListener('scroll', () => { if (top.scrollLeft !== w.scrollLeft) top.scrollLeft = w.scrollLeft; });
+      // Moving one bar moves the other, whose own (late) scroll event must not push the first one back mid-drag.
+      const link = (from, to) => from.addEventListener('scroll', () => {
+        if (from._echo != null && Math.abs(from._echo - from.scrollLeft) < 1.5) return;
+        from._echo = null;
+        if (to.scrollLeft !== from.scrollLeft){ to.scrollLeft = from.scrollLeft; to._echo = to.scrollLeft; }
+      }, {passive: true});
+      link(top, w); link(w, top);
     }
     top.firstChild.style.width = w.scrollWidth + 'px';
     top.style.display = w.scrollWidth > w.clientWidth + 1 ? '' : 'none';
