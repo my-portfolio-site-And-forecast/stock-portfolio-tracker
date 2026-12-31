@@ -607,33 +607,53 @@ tr.lot td{font-size:13px}
 @media print{.aifab,.aibox{display:none}}
 .aibox .btn{margin:0;width:auto;padding:8px 16px}
 /* page scroll rail: shows where you are, drag to move, arrows jump to the top / bottom */
-.srail{position:fixed;right:0;top:0;bottom:0;z-index:55;width:20px;display:flex;flex-direction:column;background:var(--card);border-left:1px solid var(--line);user-select:none;-webkit-user-select:none}
+.srail{position:fixed;right:0;top:0;bottom:0;z-index:55;width:28px;display:flex;flex-direction:column;background:var(--accent-soft);border-left:1px solid var(--line);user-select:none;-webkit-user-select:none}
 .srail[hidden]{display:none}
-.srb{flex:none;height:30px;padding:0;border:0;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer}
-.srb:hover:not(:disabled){background:var(--accent-soft);color:var(--accent)}
-.srb:disabled{opacity:.3;cursor:default}
+.srb{flex:none;height:38px;padding:0;border:0;background:var(--accent);color:var(--card);display:grid;place-items:center;cursor:pointer}
+.srb:hover:not(:disabled){filter:brightness(1.15)}
+.srb:disabled{opacity:.4;cursor:default}
 .srt{position:relative;flex:1;min-height:0;cursor:pointer}
 .srth{position:absolute;top:0;left:0;right:0;cursor:grab;touch-action:none}
-.srth::before{content:"";position:absolute;top:0;bottom:0;left:4px;right:4px;border-radius:99px;background:var(--accent);opacity:.65}
-.srth:hover::before,.srail.drag .srth::before{opacity:1}
+.srth::before{content:"";position:absolute;top:0;bottom:0;left:4px;right:4px;border-radius:99px;background:var(--accent)}
+.srth:hover::before,.srail.drag .srth::before{left:2px;right:2px}
 .srail.drag .srth{cursor:grabbing}
 .srl{position:absolute;right:calc(100% + 10px);top:50%;transform:translateY(-50%);padding:5px 11px;border-radius:9px;background:#1d2321;color:#f3f4f2;font-size:13px;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 14px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .15s}
 .srth:hover .srl,.srail.drag .srl{opacity:1}
-@media (hover:hover) and (pointer:fine),(min-width:900px) and (any-pointer:fine){
+@media (hover:hover) and (pointer:fine),(min-width:1000px){
   html.has-srail{scrollbar-width:none}
   html.has-srail::-webkit-scrollbar{display:none}
-  html.has-srail body{padding-right:20px}
+  html.has-srail body{padding-right:28px}
 }
 /* touch: a thin line in the page margin; the arrows show only around scrolling so they don't cover the tables */
-@media not (((hover:hover) and (pointer:fine)) or ((min-width:900px) and (any-pointer:fine))){
+@media not (((hover:hover) and (pointer:fine)) or (min-width:1000px)){
   .srail{width:26px;top:calc(8px + env(safe-area-inset-top));bottom:calc(14px + env(safe-area-inset-bottom));background:none;border:0;pointer-events:none;gap:6px}
   .srth{pointer-events:auto}
-  .srth::before{left:auto;right:2px;width:5px}
-  .srail.drag .srth::before{width:9px}
+  .srth::before,.srth:hover::before{left:auto;right:2px;width:7px}
+  .srail.drag .srth::before{left:auto;width:11px}
   .srb{width:40px;height:40px;margin-left:-20px;border-radius:50%;background:var(--card);border:1px solid var(--line);color:var(--accent);box-shadow:0 3px 12px rgba(0,0,0,.2);opacity:0;transition:opacity .25s}
   .srail.active .srb:not(:disabled){opacity:1;pointer-events:auto}
 }
-@media print{.srail{display:none}html.has-srail body{padding-right:0}}
+/* list of the page's sections: always open beside the bar on a computer, behind a button on narrow screens */
+.snav{position:fixed;z-index:54;background:var(--card);color:var(--ink);overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:2px;padding:10px 8px}
+.snav[hidden],.snbtn[hidden]{display:none}
+.snav b{flex:none;font-size:13px;color:var(--muted);font-weight:600;padding:2px 10px 6px}
+.snav button{flex:none;border:0;border-right:4px solid transparent;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:14px;line-height:1.3;text-align:right;padding:8px 10px 8px 6px;cursor:pointer}
+.snav button:hover{background:var(--accent-soft)}
+.snav button.on{background:var(--accent-soft);border-right-color:var(--accent);color:var(--accent);font-weight:600}
+.snbtn{display:none}
+@media (min-width:1000px){
+  .snav{right:28px;top:0;bottom:0;width:172px;border-left:1px solid var(--line)}
+  html.has-srail.has-snav body{padding-right:200px}
+}
+@media (max-width:999.98px){
+  .snbtn{position:fixed;left:84px;bottom:calc(20px + env(safe-area-inset-bottom));z-index:56;display:flex;align-items:center;gap:8px;height:44px;max-width:calc(100vw - 150px);padding:0 16px;border:0;border-radius:99px;background:var(--accent);color:var(--card);font:inherit;font-size:14px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer}
+  .snbtn svg{flex:none}
+  .snbtn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .snav{display:none;left:14px;right:44px;bottom:calc(76px + env(safe-area-inset-bottom));max-height:65vh;max-width:340px;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.28);z-index:57}
+  .snav.open{display:flex}
+  .snav button{padding-block:11px}
+}
+@media print{.srail,.snav,.snbtn{display:none!important}html.has-srail body,html.has-srail.has-snav body{padding-right:0}}
 </style>
 </head>
 <body>
@@ -4132,36 +4152,76 @@ function aiRun(name, a){
   rail.className = 'srail'; rail.hidden = true;
   const arrow = d => `<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   rail.innerHTML = `<button type="button" class="srb" title="לראש הדף" aria-label="לראש הדף">${arrow('M2 8l4-4 4 4')}</button><div class="srt" aria-hidden="true"><div class="srth"><span class="srl"></span></div></div><button type="button" class="srb" title="לתחתית הדף" aria-label="לתחתית הדף">${arrow('M2 4l4 4 4-4')}</button>`;
-  document.body.append(rail);
+  const nav = document.createElement('nav'), btn = document.createElement('button');
+  nav.className = 'snav'; nav.hidden = true; nav.id = 'snav'; nav.setAttribute('aria-label', 'חלקי הדף');
+  btn.className = 'snbtn'; btn.type = 'button'; btn.hidden = true; btn.setAttribute('aria-controls', 'snav'); btn.setAttribute('aria-expanded', 'false'); btn.title = 'חלקי הדף';
+  btn.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span></span>';
+  document.body.append(rail, nav, btn);
   const [up, down] = rail.querySelectorAll('.srb'), track = rail.querySelector('.srt'), thumb = rail.querySelector('.srth'), label = rail.querySelector('.srl');
   let raf = 0, idle = 0, grab = null;
   const maxY = () => root.scrollHeight - window.innerHeight;
   const room = () => track.clientHeight - thumb.offsetHeight;
-  // Name of the section on screen: the last visible heading above the upper third of the window.
-  function section(){
-    let name = 'ראש הדף';
+  // The page's sections, from its visible headings. Read fresh each time: re-rendering replaces them.
+  function sections(){
+    const list = [{name: 'ראש הדף', el: null, top: -Infinity}];
     for (const h of app.querySelectorAll('h2')){
       const r = h.getBoundingClientRect();
-      if (!r.height) continue;
-      if (r.top > window.innerHeight / 3) break;
-      name = [...h.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join('').trim() || name;
+      const name = [...h.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join('').trim();
+      if (r.height && name) list.push({name, el: h, top: r.top});
     }
-    return name;
+    return list;
   }
+  // On screen now: the last heading above the upper third of the window. A section the user picked wins
+  // while its heading is still near the top or beside the current one, and at the page's end, where it can't scroll up that far.
+  let picked = -1, navKey = '', navOn = -1;
+  function current(list, atEnd){
+    let i = 0;
+    for (let k = 1; k < list.length && list[k].top <= window.innerHeight / 3; k++) i = k;
+    const p = list[picked];
+    if (p && picked !== i){
+      if (Math.abs(p.top - list[i].top) < 40 || (p.top >= 0 && p.top <= window.innerHeight / 3) || (atEnd && p.top > 0 && p.top < window.innerHeight)) return picked;
+    }
+    return i;
+  }
+  function drawNav(list, i){
+    const key = list.map(x => x.name).join('\n');
+    if (key !== navKey){
+      navKey = key; navOn = -1; picked = -1;
+      nav.innerHTML = '<b>חלקי הדף</b>' + list.map((x, k) => `<button type="button" data-sec="${k}">${esc(x.name)}</button>`).join('');
+    }
+    const on = list.length > 1;
+    nav.hidden = btn.hidden = !on; root.classList.toggle('has-snav', on);
+    if (i === navOn) return;
+    navOn = i;
+    nav.querySelectorAll('button').forEach((b, k) => { b.classList.toggle('on', k === i); k === i ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'); });
+    btn.lastChild.textContent = label.textContent = list[i].name;
+    const b = nav.querySelector('.on');
+    if (b.offsetTop < nav.scrollTop || b.offsetTop + b.offsetHeight > nav.scrollTop + nav.clientHeight) nav.scrollTop = b.offsetTop - nav.clientHeight / 2;
+  }
+  const openNav = v => { nav.classList.toggle('open', v); btn.setAttribute('aria-expanded', String(v)); };
   function draw(){
     raf = 0;
     const max = maxY(), on = max > 40;
     rail.hidden = !on; root.classList.toggle('has-srail', on);
-    if (!on) return;
+    if (!on){ nav.hidden = btn.hidden = true; root.classList.remove('has-snav'); return; }
     const y = Math.min(max, Math.max(0, window.scrollY)), h = track.clientHeight;
     thumb.style.height = Math.max(44, Math.round(h * window.innerHeight / root.scrollHeight)) + 'px';
     thumb.style.transform = `translateY(${room() * y / max}px)`;
     up.disabled = y < 2; down.disabled = y > max - 2;
-    label.textContent = section();
+    const list = sections(); drawNav(list, current(list, y > max - 2));
   }
   const queue = () => { if (!raf) raf = requestAnimationFrame(draw); };
   function wake(){ rail.classList.add('active'); clearTimeout(idle); idle = setTimeout(() => rail.classList.remove('active'), 2500); }
   const jump = y => { wake(); window.scrollTo({top: y, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); };
+  nav.addEventListener('click', e => {
+    const b = e.target.closest('[data-sec]'); if (!b) return;
+    const x = sections()[+b.dataset.sec]; openNav(false); if (!x) return;
+    picked = +b.dataset.sec;
+    jump(x.el ? Math.max(0, window.scrollY + (x.el.closest('.panel') || x.el).getBoundingClientRect().top - 12) : 0); queue();
+  });
+  btn.onclick = () => openNav(!nav.classList.contains('open'));
+  document.addEventListener('pointerdown', e => { if (!nav.contains(e.target) && !btn.contains(e.target)) openNav(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') openNav(false); });
   up.onclick = () => jump(0);
   down.onclick = () => jump(maxY());
   const dragTo = e => { wake(); window.scrollTo({top: (e.clientY - track.getBoundingClientRect().top - grab) / Math.max(1, room()) * maxY(), behavior: 'instant'}); queue(); };
@@ -4180,6 +4240,7 @@ function aiRun(name, a){
   window.addEventListener('scroll', () => { wake(); queue(); }, {passive: true});
   window.addEventListener('resize', queue);
   new ResizeObserver(queue).observe(app);
+  new MutationObserver(queue).observe(app, {childList: true});
   wake(); queue();
 })();
 
