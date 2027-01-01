@@ -144,6 +144,14 @@ body{background:radial-gradient(1200px 500px at 85% -10%,rgba(31,95,74,.10),tran
 .logo{width:46px;height:46px;border-radius:13px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);display:grid;place-items:center}
 .hero h1{color:#fff;font-size:26px}
 .hero .sub{color:rgba(233,245,239,.7)}
+.h1row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.mkt{display:inline-flex;align-items:center;gap:8px;padding:5px 11px;border-radius:10px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);font-size:13px;line-height:1.3;color:rgba(233,245,239,.85)}
+.mkt b{color:#fff;font-weight:600}
+.mkt .dot{flex:none;width:10px;height:10px;border-radius:50%;background:#ff5a4f;box-shadow:0 0 0 3px rgba(255,90,79,.22)}
+.mkt.open .dot{background:#35e08d;animation:mktb 1.4s ease-in-out infinite,mktr 1.4s ease-out infinite}
+@keyframes mktb{0%,100%{opacity:1}50%{opacity:.3}}
+@keyframes mktr{from{box-shadow:0 0 0 0 rgba(53,224,141,.55)}to{box-shadow:0 0 0 8px rgba(53,224,141,0)}}
+@media (prefers-reduced-motion: reduce){.mkt.open .dot{animation:mktb 2.4s ease-in-out infinite}}
 .hero-val{text-align:left;direction:ltr}
 .hero-val .lbl{direction:rtl;text-align:left;font-size:12px;color:rgba(233,245,239,.65);letter-spacing:.02em}
 .hero-val .big{font-size:36px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums;color:#fff}
@@ -2961,6 +2969,77 @@ function submitIl(){
   ilAddOpen = false;
   render(true); save(); if (ych) refreshQuotes();
 }
+// ---- US stock market open/closed badge. Hours are New York time; shown in Israel time. ----
+// Regular holidays follow the NYSE rules. One-off closures (e.g. a day of mourning) go in MKT_EXTRA.
+const MKT_EXTRA = {}; // 'YYYY-MM-DD': 'סיבה'
+const MKT_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+const tzFmt = tz => new Intl.DateTimeFormat('en-US', {timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric'});
+const NY_FMT = tzFmt('America/New_York'), IL_FMT = tzFmt('Asia/Jerusalem');
+// The wall clock of a time zone, written as a UTC timestamp so it can be compared and split into days.
+function wallClock(f, ts){
+  const p = {}; f.formatToParts(ts).forEach(x => { p[x.type] = +x.value; });
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+}
+const DAY_MS = 86400000, dayOf = w => Math.floor(w / DAY_MS) * DAY_MS, isoDay = d => new Date(d).toISOString().slice(0, 10);
+const nyToTs = w => { let t = w + 5 * 3600000; t += w - wallClock(NY_FMT, t); return t; };
+function goodFriday(y){
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, h = (19 * a + b - (b >> 2) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30,
+    l = (32 + 2 * (b % 4) + 2 * (c >> 2) - h - c % 4) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114;
+  return Date.UTC(y, Math.floor(n / 31) - 1, n % 31 + 1) - 2 * DAY_MS;
+}
+const mktYears = {};
+function marketYear(y){
+  if (mktYears[y]) return mktYears[y];
+  const off = {}, early = {};
+  const nth = (m, wd, n) => { const d = Date.UTC(y, m, 1); return d + ((wd - new Date(d).getUTCDay() + 7) % 7 + (n - 1) * 7) * DAY_MS; };
+  const fixed = (m, day, name) => { let d = Date.UTC(y, m, day); const wd = new Date(d).getUTCDay();
+    if (wd === 6){ if (m === 0) return; d -= DAY_MS; } else if (wd === 0) d += DAY_MS; // a Saturday January 1 is not observed
+    off[isoDay(d)] = name; };
+  fixed(0, 1, 'ראש השנה האזרחית');
+  off[isoDay(nth(0, 1, 3))] = 'יום מרטין לותר קינג';
+  off[isoDay(nth(1, 1, 3))] = 'יום הנשיאים';
+  off[isoDay(goodFriday(y))] = 'יום שישי הטוב';
+  off[isoDay(nth(5, 1, 1) - 7 * DAY_MS)] = 'יום הזיכרון האמריקאי';
+  fixed(5, 19, "ג'ונטינת'");
+  fixed(6, 4, 'יום העצמאות האמריקאי');
+  off[isoDay(nth(8, 1, 1))] = 'יום העבודה האמריקאי';
+  const tg = nth(10, 4, 4);
+  off[isoDay(tg)] = 'חג ההודיה';
+  fixed(11, 25, 'חג המולד');
+  [Date.UTC(y, 6, 3), tg + DAY_MS, Date.UTC(y, 11, 24)].forEach(d => { early[isoDay(d)] = true; });
+  return mktYears[y] = {off, early};
+}
+// Trading session of a New York day: {open, close, early} as timestamps, or {reason} when there is none.
+function marketSession(d){
+  const k = isoDay(d), wd = new Date(d).getUTCDay(), my = marketYear(new Date(d).getUTCFullYear());
+  if (wd === 0 || wd === 6) return {reason: 'סוף שבוע'};
+  const hol = MKT_EXTRA[k] || my.off[k]; if (hol) return {reason: hol};
+  return {open: nyToTs(d + 9.5 * 3600000), close: nyToTs(d + (my.early[k] ? 13 : 16) * 3600000), early: !!my.early[k]};
+}
+function marketStatus(now = Date.now()){
+  const hm = ts => new Date(wallClock(IL_FMT, ts)).toISOString().slice(11, 16);
+  const ny = dayOf(wallClock(NY_FMT, now)), cur = marketSession(ny);
+  if (cur.open && now >= cur.open && now < cur.close)
+    return {open: true, head: 'השוק פתוח', text: `${cur.early ? 'נסגר מוקדם היום' : 'נסגר היום'} ב-${hm(cur.close)}`};
+  let d = ny, s = cur;
+  while (!s.open || now >= s.open){ d += DAY_MS; s = marketSession(d); }
+  const il = dayOf(wallClock(IL_FMT, s.open)), diff = Math.round((il - dayOf(wallClock(IL_FMT, now))) / DAY_MS), dt = new Date(il);
+  const when = diff === 0 ? 'היום' : diff === 1 ? 'מחר' : `ביום ${MKT_DAYS[dt.getUTCDay()]} ${dt.getUTCDate()}/${dt.getUTCMonth() + 1}`;
+  return {open: false, head: 'השוק סגור' + (cur.reason && cur.reason !== 'סוף שבוע' ? ` (${cur.reason})` : ''), text: `ייפתח ${when} ב-${hm(s.open)}`};
+}
+function marketBadge(){
+  const m = marketStatus();
+  return `<div class="mkt${m.open ? ' open' : ''}" id="mkt" title="הבורסה בארה״ב, לפי שעון ישראל. כולל חגים וימי מסחר מקוצרים."><span class="dot" aria-hidden="true"></span><span><b>${esc(m.head)}</b> · <span class="mktx">${esc(m.text)}</span></span></div>`;
+}
+// Updates in place, so the page is not redrawn while someone is typing.
+function tickMarket(){
+  const el = document.getElementById('mkt'); if (!el) return;
+  const m = marketStatus(), h = el.querySelector('b'), x = el.querySelector('.mktx');
+  el.classList.toggle('open', m.open);
+  if (h.textContent !== m.head) h.textContent = m.head;
+  if (x.textContent !== m.text) x.textContent = m.text;
+}
+
 function render(keepForm){
   if (applySplits()) save();
   const formState = keepForm ? readForm() : null;
@@ -3011,7 +3090,7 @@ function render(keepForm){
         <div class="brand">
           <div class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="30" height="30"><path d="M5 23 L13 15 L18 19 L27 9" fill="none" stroke="#5fe0a8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="27" cy="9" r="2.6" fill="#5fe0a8"/></svg></div>
           <div>
-            <h1>${VIEW === 'nw' ? 'כל הכספים שלי' : VIEW === 'fc' ? 'תחזיות לעתיד' : 'תיק המניות שלי'}</h1>
+            <div class="h1row"><h1>${VIEW === 'nw' ? 'כל הכספים שלי' : VIEW === 'fc' ? 'תחזיות לעתיד' : 'תיק המניות שלי'}</h1>${VIEW === 'stocks' ? marketBadge() : ''}</div>
             <div class="sub">${VIEW === 'nw' ? nwSub() : VIEW === 'fc' ? 'הנחות וחישובים: דיבידנדים, שכר וחיסכון, פרישה מוקדמת' : `${openUS.length} מניות בתיק${closedUS.length ? ` · ${closedUS.length} נמכרו` : ''}`}${syncText() ? ` · ${esc(syncText())}` : ''}</div>
           </div>
         </div>
@@ -4384,6 +4463,8 @@ function loadLocal(){
 })();
 
 setInterval(() => { if (!document.hidden) refreshQuotes(); }, 5 * 60000);
+setInterval(() => { if (!document.hidden) tickMarket(); }, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tickMarket(); });
 setInterval(() => { if (!document.hidden) syncPull(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncPull(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
